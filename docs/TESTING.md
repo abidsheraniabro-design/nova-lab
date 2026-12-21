@@ -6,6 +6,7 @@
 - `pnpm lint` — passed with no warnings.
 - `pnpm test` — 11 test files passed and 1 platform-specific host-shell integration test skipped on Android; 62 tests passed and 1 skipped. New tests cover the 20-profile roster, capacity clamping, capacity-aware assignment and overflow, plan validation, approval defaults, explicit auto-approval, reject/approve transitions, and migration 6 persistence/cascade.
 - `node --check` — passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/database.cjs`, `electron/team-workflow.cjs`, and `electron/agent-roster.cjs`.
+- Windows x64 GitHub Actions run `50802847224` (branch) and tag run `50804496137` (v0.2.0) — build, lint, 63 tests across 12 files, NSIS/portable packaging, installer smoke test, SHA256 verification, and release asset download/checksum checks all passed. See [RELEASE_REPORT.md](RELEASE_REPORT.md).
 - Real provider credentials were not available; provider calls remain covered by mocked adapter tests. Electron GUI click-through on Windows and the real manager-team flow with live provider accounts still require user-side verification.
 
 ## Phase 4 baseline verification
