@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import initSqlJs, { type Database } from 'sql.js'
+import { fileURLToPath } from 'node:url'
 import { initializeSchema } from '../electron/database.cjs'
 
 let SQL: Awaited<ReturnType<typeof initSqlJs>>
-beforeAll(async()=>{SQL=await initSqlJs({locateFile:file=>new URL(`../node_modules/sql.js/dist/${file}`,import.meta.url).pathname})})
+beforeAll(async()=>{SQL=await initSqlJs({locateFile:file=>fileURLToPath(new URL(`../node_modules/sql.js/dist/${file}`,import.meta.url))})})
 function value(db:Database,sql:string,params:unknown[]=[]){const statement=db.prepare(sql,params);const result=statement.step()?statement.getAsObject():null;statement.free();return result}
 describe('local SQLite persistence',()=>{
  let db:Database
