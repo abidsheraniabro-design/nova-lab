@@ -47,6 +47,9 @@ const MIGRATION_4 = [
   'CREATE INDEX IF NOT EXISTS idx_terminal_sessions_project_recent ON terminal_sessions(project_id,last_used_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_terminal_logs_session_recent ON terminal_logs(session_id,created_at DESC)',
 ]
+const MIGRATION_5 = [
+  'ALTER TABLE visual_builder_screens ADD COLUMN background TEXT NOT NULL DEFAULT "#ffffff"',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -57,5 +60,6 @@ function initializeSchema(database) {
   apply(2,MIGRATION_2)
   apply(3,MIGRATION_3)
   apply(4,MIGRATION_4)
+  apply(5,MIGRATION_5)
 }
 module.exports={initializeSchema}
