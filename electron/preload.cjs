@@ -18,5 +18,28 @@ contextBridge.exposeInMainWorld('nova', Object.freeze({
     preview:Object.freeze({start:input=>ipcRenderer.invoke('preview:start',input),stop:projectId=>ipcRenderer.invoke('preview:stop',projectId),onOutput:callback=>{const listener=(_,event)=>callback(event);ipcRenderer.on('preview:output',listener);return()=>ipcRenderer.removeListener('preview:output',listener)},onExit:callback=>{const listener=(_,event)=>callback(event);ipcRenderer.on('preview:exit',listener);return()=>ipcRenderer.removeListener('preview:exit',listener)}}),
     environment:Object.freeze({detect:()=>ipcRenderer.invoke('environment:detect'),packages:()=>ipcRenderer.invoke('environment:packages'),packageAction:(action,id)=>ipcRenderer.invoke('environment:package-action',action,id)})
   }),
+  git:Object.freeze({
+    status:projectId=>ipcRenderer.invoke('git:status',projectId),
+    diff:input=>ipcRenderer.invoke('git:diff',input),
+    log:(projectId,limit)=>ipcRenderer.invoke('git:log',projectId,limit),
+    branches:projectId=>ipcRenderer.invoke('git:branches',projectId),
+    remotes:projectId=>ipcRenderer.invoke('git:remotes',projectId),
+    stage:input=>ipcRenderer.invoke('git:stage',input),
+    unstage:input=>ipcRenderer.invoke('git:unstage',input),
+    commit:input=>ipcRenderer.invoke('git:commit',input),
+    init:projectId=>ipcRenderer.invoke('git:init',projectId),
+    branchCreate:input=>ipcRenderer.invoke('git:branch-create',input),
+    branchSwitch:input=>ipcRenderer.invoke('git:branch-switch',input),
+    pull:input=>ipcRenderer.invoke('git:pull',input),
+    push:input=>ipcRenderer.invoke('git:push',input)
+  }),
+  github:Object.freeze({
+    status:projectId=>ipcRenderer.invoke('github:status',projectId),
+    pulls:projectId=>ipcRenderer.invoke('github:pulls',projectId),
+    issues:projectId=>ipcRenderer.invoke('github:issues',projectId),
+    releases:projectId=>ipcRenderer.invoke('github:releases',projectId),
+    createPull:input=>ipcRenderer.invoke('github:create-pull',input)
+  }),
+  dashboard:Object.freeze({metrics:()=>ipcRenderer.invoke('dashboard:metrics')}),
   dialog:Object.freeze({openFolder:()=>ipcRenderer.invoke('dialog:open-folder')}),
 }))

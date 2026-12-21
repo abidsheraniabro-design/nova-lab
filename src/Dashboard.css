@@ -1,0 +1,51 @@
+@keyframes dash-spin { to { transform: rotate(360deg); } }
+.dashboard-view .spin { animation: dash-spin .9s linear infinite; }
+
+.dashboard-view .dash-section-title { align-items: flex-end; }
+.dashboard-view .dash-section-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dashboard-view .dash-refresh-btn { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #302d3d; border-radius: 6px; background: #171620; color: #c9c5d8; font-size: 9px; white-space: nowrap; }
+.dashboard-view .dash-refresh-btn:hover:not(:disabled) { border-color: #6d5aa4; color: #e6ddff; }
+.dashboard-view .dash-refresh-btn:disabled { opacity: .55; cursor: default; }
+
+.dashboard-view .dash-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #5a3037; border-radius: 7px; background: #231418; color: #f0a5ac; font-size: 10px; line-height: 1.5; }
+.dashboard-view .dash-error button { flex: none; height: 26px; padding: 0 10px; border: 1px solid #7a3d47; border-radius: 5px; background: #301920; color: #ffd7da; font-size: 9px; }
+.dashboard-view .dash-error button:disabled { opacity: .55; cursor: default; }
+
+.dashboard-view .dash-metrics-grid .metric-card { min-height: 112px; }
+.dashboard-view .dash-metrics-grid .metric-value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dashboard-view .dash-metrics-grid .metric-detail { overflow: hidden; text-overflow: ellipsis; }
+
+.dashboard-view .dash-lower-grid .agents-panel { display: flex; flex-direction: column; }
+.dashboard-view .dash-lower-grid .agent-list { flex: 1; }
+.dashboard-view .dash-lower-grid .panel-foot { margin-top: auto; }
+
+.dashboard-view .dash-activity-list { max-height: 336px; overflow-y: auto; padding: 0 4px 8px; }
+.dashboard-view .dash-activity-entry { display: flex; align-items: center; gap: 9px; margin: 6px 10px 0; padding: 9px 10px; border: 1px solid #23222c; border-radius: 7px; background: #14141b; }
+.dashboard-view .dash-activity-entry .activity-icon { flex: none; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; }
+.dashboard-view .dash-activity-entry .activity-icon.violet { color: #b7a3ff; background: #29223d; }
+.dashboard-view .dash-activity-entry .activity-icon.orange { color: #e6b291; background: #32271f; }
+.dashboard-view .dash-activity-entry .activity-icon.blue { color: #91b8e4; background: #202a36; }
+.dashboard-view .dash-activity-entry .activity-icon.green { color: #8fd1ac; background: #1d2d28; }
+.dashboard-view .dash-activity-info { flex: 1; min-width: 0; }
+.dashboard-view .dash-activity-info b { display: block; color: #dcd9e6; font-size: 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dashboard-view .dash-activity-info small { display: block; margin-top: 2px; color: #858292; font-size: 8.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dashboard-view .dash-activity-time { flex: none; color: #777586; font-size: 8px; white-space: nowrap; }
+
+.light .dashboard-view .dash-refresh-btn { background: #fff; border-color: #ddd9e5; color: #4a4657; }
+.light .dashboard-view .dash-refresh-btn:hover:not(:disabled) { border-color: #8c75e0; color: #563fa9; }
+.light .dashboard-view .dash-error { background: #fdf1f2; border-color: #ecc6c9; color: #8f323b; }
+.light .dashboard-view .dash-error button { background: #fff; border-color: #e0b3b8; color: #8f323b; }
+.light .dashboard-view .dash-activity-entry { background: #faf9fc; border-color: #e8e5ee; }
+.light .dashboard-view .dash-activity-info b { color: #302d3a; }
+.light .dashboard-view .dash-activity-info small { color: #716e7d; }
+.light .dashboard-view .dash-activity-time { color: #777486; }
+
+@media (max-width: 800px) {
+  .dashboard-view .dash-section-title { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .dashboard-view .dash-section-actions { width: 100%; justify-content: space-between; }
+  .dashboard-view .dash-activity-list { max-height: 280px; }
+  .dashboard-view .dash-error { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 600px) {
+  .dashboard-view .dash-section-actions { align-items: flex-start; flex-direction: column; gap: 8px; }
+}

@@ -2,7 +2,7 @@
 
 **New Generation Developers — Build Apps. Fix Bugs. Ship Anywhere.**
 
-NOVA LAB is an early-stage, local-first desktop development workspace. It includes project management, a Monaco code studio, a serialized AI engine, a visual app builder, Linux/WSL tooling, Android build helpers, and a 20-agent Manager AI team that works in isolated Git-worktree or copy workspaces with reviewable, approval-gated file results.
+NOVA LAB is an early-stage, local-first desktop development workspace. It includes project management, a Monaco code studio, a serialized AI engine, a visual app builder, Linux/WSL tooling, Android build helpers, a 20-agent Manager AI team that works in isolated Git-worktree or copy workspaces with reviewable, approval-gated file results, a Git/GitHub source-control hub, and a live local dashboard.
 
 ## Phase 2 features
 
@@ -63,9 +63,18 @@ See [manager team guide](docs/MANAGER_TEAM.md) and [known limitations](docs/KNOW
 
 See [manager team guide](docs/MANAGER_TEAM.md) and [known limitations](docs/KNOWN_LIMITATIONS.md).
 
+## Phase 7 Git/GitHub source control and live dashboard
+
+- **GitHub → Source control hub:** choose an active project to see real repository status from local Git: staged, unstaged, untracked, renamed, and conflicted files, plus a read-only diff viewer. Initialize a repository, stage/unstage files, mark resolved conflicts, commit staged changes, browse history and branches, create/switch local branches, list remotes, fast-forward pull, and push with upstream setup.
+- **GitHub CLI integration:** reads sign-in state, linked repository details, open pull requests, open issues, and releases through an installed, authenticated `gh` CLI. Tokens are never stored or shown. Pull request creation sends `gh pr create` only after a native confirmation dialog.
+- **Approval-gated Git operations:** every staging, commit, init, branch, pull, push, or pull-request action opens a native dialog showing the exact command and working directory first. Git runs with `spawn(..., { shell:false })`, terminal prompts disabled, bounded output, timeouts, and validated project-relative paths (no traversal or `.git` metadata).
+- **Live dashboard:** replaces placeholder cards with real local metrics for projects, manager agents, detected development tools, Ollama, Git, GitHub CLI, ADB devices, and terminal sessions/history, plus a recent activity feed built from SQLite project, team, task, build, Linux, execution-log, and terminal records. Refreshes every 20 seconds while visible, keeps the last snapshot on failure, and supports manual refresh.
+
+See [Git, GitHub, and live dashboard guide](docs/GIT_SOURCE_CONTROL.md), [security model](docs/SECURITY.md), and [known limitations](docs/KNOWN_LIMITATIONS.md).
+
 ## Windows release workflow
 
-The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.3.0 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.3.0) includes a setup installer and portable app; its tag workflow downloaded the public assets and verified their checksums. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
+The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.3.0 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.3.0) includes a setup installer and portable app; its tag workflow downloaded the public assets and verified their checksums. The v0.4.0 tag runs the same pipeline with syntax checks for the new Git and dashboard service modules. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
 
 Fresh user profiles show a local first-launch guide before the AI workspace. It reports operating-system, CPU, and RAM basics, links to provider setup and environment detection, and does not download tools automatically. Users can reopen it with the top-bar Setup button. A local project can be created without configuring a provider; cloud agents remain unavailable until an official provider connection test succeeds. ChatGPT subscriptions do not include OpenAI API billing, and third-party CLI access depends on the provider's official supported workflow.
 
@@ -106,7 +115,7 @@ The renderer has no Node integration and uses a frozen preload API. Terminal com
 
 ## Current limitations
 
-Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. The full master scope remains incomplete: parallel multi-agent execution and automatic merge/conflict resolution, backend/database generation from prompt-to-app, Android SDK/signing and EAS workflows, advanced visual-builder requirements beyond the implemented reusable components/navigation/responsive/assets set, GPU telemetry beyond NVIDIA, and physical-device Windows GUI/upgrade verification are not delivered. See [known limitations](docs/KNOWN_LIMITATIONS.md).
+Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. The source-control hub does not merge, rebase, stash, clone, or auto-resolve conflicts; GitHub writes require an authenticated `gh` CLI and previously pushed branches. The full master scope remains incomplete: parallel multi-agent execution and automatic merge/conflict resolution, backend/database generation from prompt-to-app, Android SDK/signing and EAS workflows, advanced visual-builder requirements beyond the implemented reusable components/navigation/responsive/assets set, GPU telemetry beyond NVIDIA, and physical-device Windows GUI/upgrade verification are not delivered. See [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## License
 

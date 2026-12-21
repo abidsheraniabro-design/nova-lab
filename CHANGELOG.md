@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — Git/GitHub hub and live dashboard
+
+- Adds the **GitHub** source-control workspace for active projects: repository detection at the project root, `git init`, staged/unstaged/untracked/conflicted groups, read-only diffs with truncation, stage/unstage, conflicted-file staging to mark resolved, commits with validated messages, recent history, local branch listing/creation/switching, remote listing, fast-forward pulls, and pushes that set upstream.
+- Adds **GitHub CLI** integration through the installed `gh` executable: auth status parsed for host/account/scopes without storing or exposing tokens, linked repository summary, open pull requests, open issues, releases, and approval-gated pull request creation with optional draft/base/head fields.
+- Every Git or GitHub mutation opens a native confirmation dialog showing the exact command and working directory. Git runs with `shell:false`, disabled terminal prompts, bounded output/timeouts, and project-relative path validation that rejects traversal, absolute/drive paths, and `.git` metadata. Read-only status/list operations run without a dialog.
+- Adds `electron/git-services.cjs` for pure and process helpers: bounded `runProcess`, Git/GitHub environments, porcelain/log/branch/remote parsing, GitHub JSON parsers, and branch/commit/path validators. Adds `electron/dashboard-services.cjs` for project/agent/tool/Ollama summaries and a bounded, deduplicated activity feed.
+- Turns **Dashboard** into live local metrics: active/total/archived projects, manager agent totals and connected counts, installed/missing development tools, Ollama status/models, Git version, GitHub CLI state, ADB devices, and terminal sessions/history, plus activity from projects, team runs, AI tasks, Android builds, Linux commands, execution logs, and terminal logs. Auto-refreshes every 20 seconds while visible, supports manual refresh and last-updated/error display, and caches tool/GitHub auth scans for 60 seconds and ADB for 30 seconds.
+- Adds unit and integration tests for Git/GitHub parsers, path/branch/message validation, process output caps/timeouts, real temporary-repository Git output, dashboard summaries, and activity deduplication/ordering. The Windows release workflow syntax-checks both new service modules.
+
 ## 0.3.0 — Visual Builder 2.0
 
 - Adds reusable component definitions stored per project (migration 8, `visual_builder_definitions` with unique per-project names and project cascade). Select a layer subtree to save it as a definition, insert instances from the library, update a definition from a new selection so existing instances change, or delete a definition while existing instances remain as clearly labeled missing placeholders until removed. Nested reusable instances inside a definition are flattened into self-contained primitive nodes on save.

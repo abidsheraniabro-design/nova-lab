@@ -1,5 +1,11 @@
 # Phase 4 verification report
 
+## v0.4.0 Git/GitHub hub and live dashboard verification
+
+- Host (Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0): `pnpm build` passed (`tsc -b && vite build`), `pnpm lint` passed with no warnings, and `pnpm test` passed 113 tests with 1 platform-specific host-shell integration test skipped (17 test files passed, 1 skipped; 114 total tests). `node --check` passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/git-services.cjs`, and `electron/dashboard-services.cjs`.
+- New tests cover Git/GitHub parsing and validation, Git/GitHub environment construction, process output caps/timeouts/spawn failures, real temporary-repository Git output (unborn status, staged rename with unstaged edit, untracked files, log, branches, remotes, diff), dashboard summaries, and bounded deduplicated activity ordering.
+- Local checks read only local Git/GitHub CLI data; live GitHub PR creation, real remote push/pull, and screen-by-screen Electron GUI approval flows were not executed without a Windows GUI runtime or real network/provider accounts. Windows x64 CI results for the v0.4.0 tag are recorded in [RELEASE_REPORT.md](RELEASE_REPORT.md).
+
 ## v0.3.0 Visual Builder 2.0 verification
 
 - Host (Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0): `pnpm build` passed (`tsc -b && vite build`), `pnpm lint` passed with no warnings, and `pnpm test` passed 100 tests with 1 platform-specific host-shell integration test skipped (15 test files passed, 1 skipped; 101 total tests). `node --check` passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/database.cjs`, `electron/phase4-services.cjs`, and `electron/builder-services.cjs`.

@@ -17,6 +17,8 @@ const agentWorkspaces = require('./agent-workspaces.cjs')
 const { checkCli, runCli } = require('./cli-adapters.cjs')
 const { createCredentialStore } = require('./credential-store.cjs')
 const phase4=require('./phase4-services.cjs')
+const gitServices=require('./git-services.cjs')
+const dashboardServices=require('./dashboard-services.cjs')
 const credentialStore=createCredentialStore(safeStorage)
 const aiEngine=createAIEngine()
 const hardwareSampler=phase4.createHardwareSampler()
@@ -25,6 +27,9 @@ const previewProcesses=new Map()
 const terminalSessions=new Map()
 let hardwareWindow=null
 let backgroundHardwareTimer=null
+let environmentToolsCache={at:0,items:[]}
+let githubAuthCache={at:0,value:null}
+let androidDashboardCache={at:0,value:null}
 
 let database
 let databasePath
@@ -404,7 +409,12 @@ ipcMain.handle('ai:memory:list',(_,projectId)=>{getProject(projectId);return dbR
 ipcMain.handle('ai:memory:save',(_,input)=>{getProject(input.projectId);const now=new Date().toISOString(),id=input.id||randomUUID();run('INSERT INTO project_memory(id,project_id,title,content,approved,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,content=excluded.content,approved=excluded.approved,updated_at=excluded.updated_at',[id,input.projectId,String(input.title||'Technical note').slice(0,120),String(input.content||'').slice(0,10000),input.approved?1:0,now,now]);return id})
 ipcMain.handle('ai:memory:delete',(_,id)=>{run('DELETE FROM project_memory WHERE id=?',[id]);return true})
 ipcMain.handle('ai:apply-file',async(_,input)=>{const project=getProject(input.projectId),target=await projectPath(input.projectId,input.path),before=existsSync(target)?await fs.readFile(target,'utf8'):'';const action=await dialog.showMessageBox({type:'warning',buttons:['Reject','Apply approved change'],defaultId:0,cancelId:0,title:'Approve AI code change',message:`Apply AI-proposed changes to ${input.path}?`,detail:`The current file will be backed up before writing.\n\n${String(input.summary||'AI edit').slice(0,1500)}`});const id=randomUUID(),now=new Date().toISOString();if(action.response!==1){run('INSERT INTO ai_approvals(id,project_id,action_type,target,preview,risk_level,status,created_at,resolved_at) VALUES(?,?,?,?,?,?,?,?,?)',[id,project.id,'file_write',input.path,String(input.content).slice(0,5000),'medium','rejected',now,now]);return{applied:false}}run('INSERT INTO ai_approvals(id,project_id,action_type,target,preview,risk_level,status,created_at,resolved_at) VALUES(?,?,?,?,?,?,?,?,?)',[id,project.id,'file_write',input.path,String(input.content).slice(0,5000),'medium','approved',now,now]);await fs.mkdir(path.dirname(target),{recursive:true});await createBackup(project,target);const temp=`${target}.nova-${randomUUID()}.tmp`;await fs.writeFile(temp,String(input.content),{encoding:'utf8',flag:'wx'});await fs.rename(temp,target);run('INSERT INTO ai_execution_logs(id,project_id,action_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),project.id,'approved_file_write',`${input.path} (previous bytes: ${Buffer.byteLength(before)})`,new Date().toISOString()]);return{applied:true}})
-ipcMain.handle('ollama:state',async(_,endpoint='http://127.0.0.1:11434')=>{const base=require('./ai-engine.cjs').normalizeBase(endpoint,'http://127.0.0.1:11434');try{const [tags,ps,version]=await Promise.all([fetch(`${base}/api/tags`),fetch(`${base}/api/ps`),fetch(`${base}/api/version`)]);if(!tags.ok)throw new Error(`Ollama returned HTTP ${tags.status}.`);const list=await tags.json(),running=ps.ok?await ps.json():{models:[]},ver=version.ok?await version.json():{};return{status:'connected',version:ver.version||'unknown',models:list.models||[],running:running.models||[]}}catch(error){return{status:'offline',message:String(error.message||error).slice(0,300),models:[],running:[]}}})
+async function readOllamaState(endpoint='http://127.0.0.1:11434'){
+ const base=require('./ai-engine.cjs').normalizeBase(endpoint,'http://127.0.0.1:11434')
+ const signal=AbortSignal.timeout(2500)
+ try{const [tags,ps,version]=await Promise.all([fetch(`${base}/api/tags`,{signal}),fetch(`${base}/api/ps`,{signal}),fetch(`${base}/api/version`,{signal})]);if(!tags.ok)throw new Error(`Ollama returned HTTP ${tags.status}.`);const list=await tags.json(),running=ps.ok?await ps.json():{models:[]},ver=version.ok?await version.json():{};return{status:'connected',version:ver.version||'unknown',models:list.models||[],running:running.models||[]}}catch(error){return{status:'offline',message:String(error.message||error).slice(0,300),models:[],running:[]}}
+}
+ipcMain.handle('ollama:state',(_,endpoint='http://127.0.0.1:11434')=>readOllamaState(endpoint))
 ipcMain.handle('ollama:pull',async(event,endpoint,model)=>{const base=require('./ai-engine.cjs').normalizeBase(endpoint,'http://127.0.0.1:11434');if(!String(model).trim())throw new Error('Enter a model name.');const response=await fetch(`${base}/api/pull`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:String(model).trim(),stream:true})});if(!response.ok)return{ok:false,message:`Ollama returned HTTP ${response.status}.`};const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';for(;;){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let n;while((n=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,n);buffer=buffer.slice(n+1);try{const progress=JSON.parse(line);event.sender.send('ollama:progress',{model,progress})}catch{}}}return{ok:true}})
 ipcMain.handle('ollama:delete',async(_,endpoint,model)=>{const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Delete model'],defaultId:0,cancelId:0,message:`Delete local Ollama model “${model}”?`});if(answer.response!==1)return false;const base=require('./ai-engine.cjs').normalizeBase(endpoint,'http://127.0.0.1:11434'),response=await fetch(`${base}/api/delete`,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({model})});if(!response.ok)throw new Error(`Ollama returned HTTP ${response.status}.`);return true})
 ipcMain.handle('ollama:unload',async(_,endpoint,model)=>{const base=require('./ai-engine.cjs').normalizeBase(endpoint,'http://127.0.0.1:11434'),response=await fetch(`${base}/api/generate`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model,prompt:'',keep_alive:0,stream:false})});if(!response.ok)throw new Error(`Ollama returned HTTP ${response.status}.`);return true})
@@ -619,10 +629,326 @@ ipcMain.handle('android:builds',(_,projectId)=>{getProject(projectId);return dbR
 ipcMain.handle('preview:start',async(_,input)=>{const project=getProject(input.projectId),root=await fs.realpath(project.root),manager=input.manager==='npm'?'npm':'pnpm',port=Math.max(4000,Math.min(49000,Number(input.port)||4174)),command=manager==='npm'?`npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`:`pnpm dev -- --host 127.0.0.1 --port ${port} --strictPort`,approval=await dialog.showMessageBox({type:'question',buttons:['Cancel','Run dev server'],defaultId:0,cancelId:0,message:`Run in ${project.root}?`,detail:command});if(approval.response!==1)return{cancelled:true};if(previewProcesses.has(project.id))throw new Error('A preview process is already running for this project.');const args=manager==='npm'?['run','dev','--','--host','127.0.0.1','--port',String(port),'--strictPort']:['dev','--','--host','127.0.0.1','--port',String(port),'--strictPort'];const executable=process.platform==='win32'?'cmd.exe':manager;const actualArgs=process.platform==='win32'?['/d','/s','/c',`${manager} ${args.map(value=>`"${value}"`).join(' ')}`]:args;const child=spawn(executable,actualArgs,{cwd:root,windowsHide:true,shell:false,stdio:['ignore','pipe','pipe']});let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{output=(output+chunk.toString()).slice(-100000);for(const window of BrowserWindow.getAllWindows())window.webContents.send('preview:output',{projectId:project.id,chunk:chunk.toString()})});previewProcesses.set(project.id,child);const id=randomUUID(),url=`http://127.0.0.1:${port}`;run('INSERT INTO preview_sessions(id,project_id,command,url,status,started_at) VALUES(?,?,?,?,?,?)',[id,project.id,command,url,'starting',new Date().toISOString()]);child.on('close',code=>{previewProcesses.delete(project.id);if(database)run('UPDATE preview_sessions SET status=?,output=?,stopped_at=? WHERE id=?',[code===0?'stopped':'failed',output,new Date().toISOString(),id]);for(const window of BrowserWindow.getAllWindows())window.webContents.send('preview:exit',{projectId:project.id,code})});child.on('error',error=>{previewProcesses.delete(project.id);if(database)run('UPDATE preview_sessions SET status="failed",output=?,stopped_at=? WHERE id=?',[String(error.message),new Date().toISOString(),id])});return{id,url,command,status:'starting'}})
 ipcMain.handle('preview:stop',(_,projectId)=>{const child=previewProcesses.get(projectId);if(!child)return false;child.kill();return true})
 
-ipcMain.handle('environment:detect',async()=>{const specs=[['node','node',['--version']],['pnpm','pnpm',['--version']],['npm','npm',['--version']],['python','python',['--version']],['git','git',['--version']],['java','java',['-version']],['gradle','gradle',['--version']],['adb',findAdb(),['version']],['ollama','ollama',['--version']],['opencode','opencode',['--version']]];return Promise.all(specs.map(async([name,binary,args])=>{try{const result=await phase4.spawnProcess(binary,args,{timeoutMs:5000});return{name,installed:result.code===0,version:(result.stdout||result.stderr).split('\n')[0]||`exit ${result.code}`}}catch{return{name,installed:false,version:'Not detected on PATH'}}}))})
+const environmentToolSpecs=[['node','node',['--version']],['pnpm','pnpm',['--version']],['npm','npm',['--version']],['python','python',['--version']],['git','git',['--version']],['gh','gh',['--version']],['java','java',['-version']],['gradle','gradle',['--version']],['adb',findAdb(),['version']],['ollama','ollama',['--version']],['opencode','opencode',['--version']]]
+async function detectEnvironmentTools({force=false}={}){
+ if(!force&&environmentToolsCache.items.length&&Date.now()-environmentToolsCache.at<60000)return environmentToolsCache.items
+ const items=await Promise.all(environmentToolSpecs.map(async([name,binary,args])=>{try{const result=await phase4.spawnProcess(binary,args,{timeoutMs:5000});return{name,installed:result.code===0,version:(result.stdout||result.stderr).split('\n')[0]||`exit ${result.code}`}}catch{return{name,installed:false,version:'Not detected on PATH'}}}))
+ environmentToolsCache={at:Date.now(),items}
+ return items
+}
+ipcMain.handle('environment:detect',()=>detectEnvironmentTools({force:true}))
 const wingetPackages=[{id:'Git.Git',name:'Git'},{id:'OpenJS.NodeJS.LTS',name:'Node.js LTS'},{id:'Python.Python.3.14',name:'Python'},{id:'Ollama.Ollama',name:'Ollama'},{id:'EclipseAdoptium.Temurin.21.JDK',name:'Eclipse Temurin JDK 21'}]
 ipcMain.handle('environment:packages',async()=>{if(process.platform!=='win32')return{supported:false,message:'WinGet package management is available only in the Windows desktop runtime.',items:[]};try{const version=await phase4.spawnProcess('winget.exe',['--version'],{timeoutMs:10000}),items=await Promise.all(wingetPackages.map(async packageInfo=>{let availableVersion=null,installedVersion=null,available=false,installed=false;try{const show=await phase4.spawnProcess('winget.exe',['show','--id',packageInfo.id,'--exact','--source','winget','--accept-source-agreements','--disable-interactivity'],{timeoutMs:30000});available=show.code===0;availableVersion=show.stdout.match(/^Version:\s*(.+)$/im)?.[1]?.trim()||null}catch{}try{const list=await phase4.spawnProcess('winget.exe',['list','--id',packageInfo.id,'--exact','--source','winget','--accept-source-agreements','--disable-interactivity'],{timeoutMs:30000});installed=list.code===0&&new RegExp(packageInfo.id.replaceAll('.','\\.'),'i').test(list.stdout);installedVersion=list.stdout.split('\n').find(line=>line.includes(packageInfo.id))?.trim()||null}catch{}return{...packageInfo,available,installed,availableVersion,installedVersion,downloadSize:null,installedSize:null}}));return{supported:version.code===0,message:version.code===0?`WinGet ${version.stdout} · source metadata returned by winget show.`:'WinGet is not responding.',items}}catch(error){return{supported:false,message:String(error.message||error),items:[]}}})
 ipcMain.handle('environment:package-action',async(_,action,id)=>{const item=wingetPackages.find(packageInfo=>packageInfo.id===id);if(!item)throw new Error('Package is not in the NOVA LAB curated WinGet catalogue.');if(!['install','upgrade','uninstall'].includes(action))throw new Error('Unsupported package operation.');const command=`winget ${action} --id ${item.id} --exact --source winget`;const answer=await dialog.showMessageBox({type:action==='uninstall'?'warning':'question',buttons:['Cancel',`Run ${action}`],defaultId:0,cancelId:0,title:'Approve software environment operation',message:`${action}: ${item.name}`,detail:`${command}\n\nDownload and installed sizes are not provided by the current catalogue query. WinGet resolves signed manifest metadata; NOVA LAB will not invent a size. The installer may request Windows approval.`});if(answer.response!==1)return{cancelled:true};const args=[action,'--id',item.id,'--exact','--source','winget','--accept-source-agreements','--accept-package-agreements','--disable-interactivity'];const result=await phase4.spawnProcess('winget.exe',args,{timeoutMs:1800000,encoding:'utf8'});return{ok:result.code===0,code:result.code,output:result.stdout+(result.stderr?`\n${result.stderr}`:''),item:item.name}})
+
+const emptyGitStatus={available:false,isRepo:false,message:'',root:'',branch:null,upstream:null,ahead:0,behind:0,detached:false,unborn:false,gone:false,clean:true,changedCount:0,files:[],staged:[],unstaged:[],untracked:[],conflicted:[]}
+function sameFilesystemPath(left,right){const a=path.resolve(left),b=path.resolve(right);return process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b}
+async function gitRepoInfo(projectId){
+ const project=getProject(projectId)
+ const root=await fs.realpath(project.root)
+ const inside=await gitServices.runProcess('git',['rev-parse','--is-inside-work-tree'],{cwd:root,timeoutMs:10000,env:gitServices.gitEnv()})
+ if(inside.code!==0)return{project,root,available:inside.code!==-1,isRepo:false,message:inside.code===-1?'Git is not installed or not on PATH.':'This project is not a Git repository. Run git init to create one.'}
+ const top=await gitServices.runProcess('git',['rev-parse','--show-toplevel'],{cwd:root,timeoutMs:10000,env:gitServices.gitEnv()})
+ if(top.code!==0||!sameFilesystemPath(gitServices.cleanOutput(top.stdout),root))return{project,root,available:true,isRepo:false,message:'This project folder is inside another Git repository. Open the repository top level as a project.'}
+ return{project,root,available:true,isRepo:true,message:'Git repository detected at the project root.'}
+}
+async function readGitStatus(projectId){
+ const info=await gitRepoInfo(projectId)
+ if(!info.available||!info.isRepo)return{...emptyGitStatus,available:info.available,isRepo:false,message:info.message,root:info.root}
+ const result=await gitServices.runProcess('git',['status','--porcelain=v1','-z','--branch','--untracked-files=all'],{cwd:info.root,timeoutMs:30000,env:gitServices.gitEnv()})
+ if(result.code!==0)return{...emptyGitStatus,available:true,isRepo:true,message:gitServices.cleanOutput(result.stderr)||gitServices.cleanOutput(result.stdout)||'git status failed.',root:info.root}
+ return{available:true,isRepo:true,message:'Working tree status read from Git.',root:info.root,...gitServices.parseStatus(result.stdout)}
+}
+async function confirmGitAction(title,message,detail,actionLabel){
+ const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel',actionLabel],defaultId:0,cancelId:0,title,message,detail})
+ return answer.response===1
+}
+function gitDisplayCommand(args){return args.map(value=>/\s/.test(value)?JSON.stringify(value):value).join(' ').slice(0,2400)}
+function logWorkspaceAction(projectId,actionType,detail){run('INSERT INTO ai_execution_logs(id,project_id,action_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),projectId,actionType,String(detail).slice(0,500),new Date().toISOString()])}
+ipcMain.handle('git:status',(_,projectId)=>readGitStatus(projectId))
+ipcMain.handle('git:diff',async(_,input)=>{
+ if(!input||typeof input!=='object')throw new Error('Invalid Git diff request.')
+ const info=await gitRepoInfo(input.projectId)
+ if(!info.isRepo)throw new Error(info.message)
+ const relative=input.path?gitServices.normalizeRelativePath(input.path):null
+ const args=['diff','--no-color','--no-ext-diff','--unified=3']
+ if(input.staged)args.push('--cached')
+ if(relative)args.push('--',relative)
+ const result=await gitServices.runProcess('git',args,{cwd:info.root,timeoutMs:30000,env:gitServices.gitEnv()})
+ const full=String(result.stdout||'')
+ const diff=full.slice(0,gitServices.LIMITS.maxDiffBytes)
+ return{path:relative,staged:Boolean(input.staged),diff,truncated:full.length>gitServices.LIMITS.maxDiffBytes,message:result.code===0?(diff?'':(relative?'No Git diff to show. Untracked or unchanged files may not have a diff.':'No unstaged differences to show.')):gitServices.cleanOutput(result.stderr)||'git diff failed.'}
+})
+ipcMain.handle('git:log',async(_,projectId,limit=30)=>{
+ const info=await gitRepoInfo(projectId)
+ if(!info.isRepo)return{commits:[],message:info.message}
+ const count=Math.max(1,Math.min(gitServices.LIMITS.maxLogEntries,Number(limit)||30))
+ const result=await gitServices.runProcess('git',['log',`-n`,String(count),'--date=iso-strict','--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e'],{cwd:info.root,timeoutMs:30000,env:gitServices.gitEnv()})
+ if(result.code!==0)return{commits:[],message:gitServices.cleanOutput(result.stderr)||'No commits to read yet.'}
+ const commits=gitServices.parseLog(result.stdout)
+ return{commits,message:commits.length?'Recent commits read from Git.':'No commits to read yet.'}
+})
+ipcMain.handle('git:branches',async(_,projectId)=>{
+ const info=await gitRepoInfo(projectId)
+ if(!info.isRepo)return{branches:[],message:info.message}
+ const result=await gitServices.runProcess('git',['for-each-ref','--format=%(refname:short)%09%(objectname:short)%09%(upstream:short)%09%(HEAD)%09%(committerdate:iso-strict)','refs/heads'],{cwd:info.root,timeoutMs:30000,env:gitServices.gitEnv()})
+ if(result.code!==0)return{branches:[],message:gitServices.cleanOutput(result.stderr)||'Local branches could not be read.'}
+ return{branches:gitServices.parseBranches(result.stdout),message:'Local branches read from Git.'}
+})
+ipcMain.handle('git:remotes',async(_,projectId)=>{
+ const info=await gitRepoInfo(projectId)
+ if(!info.isRepo)return{remotes:[],message:info.message}
+ const result=await gitServices.runProcess('git',['remote','-v'],{cwd:info.root,timeoutMs:30000,env:gitServices.gitEnv()})
+ if(result.code!==0)return{remotes:[],message:gitServices.cleanOutput(result.stderr)||'Git remotes could not be read.'}
+ return{remotes:gitServices.parseRemotes(result.stdout),message:'Git remotes read from Git.'}
+})
+async function changeGitIndex(input,stage){
+ if(!input||typeof input!=='object')throw new Error('Invalid Git index request.')
+ const info=await gitRepoInfo(input.projectId)
+ if(!info.isRepo)throw new Error(info.message)
+ const paths=gitServices.normalizePathList(input.paths)
+ let args=stage?['add','--',...paths]:['restore','--staged','--',...paths]
+ if(!stage){
+  const head=await gitServices.runProcess('git',['rev-parse','--verify','HEAD'],{cwd:info.root,timeoutMs:10000,env:gitServices.gitEnv()})
+  if(head.code!==0)args=['rm','--cached','-r','--ignore-unmatch','--',...paths]
+ }
+ const actionLabel=stage?'Stage selected':'Unstage selected'
+ const approved=await confirmGitAction(stage?'Approve staging files':'Approve unstaging files',`${stage?'Stage':'Unstage'} ${paths.length} file${paths.length===1?'':'s'}?`,`${gitDisplayCommand(['git',...args])}\n\nWorking directory: ${info.root}`,actionLabel)
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('git',args,{cwd:info.root,timeoutMs:30000,env:gitServices.gitEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'Git index update failed.')
+ logWorkspaceAction(input.projectId,stage?'git_stage':'git_unstage',paths.slice(0,3).join(', '))
+ return{ok:true,output,status:await readGitStatus(input.projectId)}
+}
+ipcMain.handle('git:stage',(_,input)=>changeGitIndex(input,true))
+ipcMain.handle('git:unstage',(_,input)=>changeGitIndex(input,false))
+ipcMain.handle('git:commit',async(_,input)=>{
+ if(!input||typeof input!=='object')throw new Error('Invalid Git commit request.')
+ const info=await gitRepoInfo(input.projectId)
+ if(!info.isRepo)throw new Error(info.message)
+ const status=await readGitStatus(input.projectId)
+ if(!status.staged.length)throw new Error('Stage at least one file before committing.')
+ const message=gitServices.validateCommitMessage(input.message)
+ const args=['commit','-m',message]
+ const approved=await confirmGitAction('Approve Git commit',`Commit ${status.staged.length} staged file${status.staged.length===1?'':'s'} on ${status.branch||'HEAD'}?`,`${gitDisplayCommand(['git',...args])}\n\nWorking directory: ${info.root}`, 'Create commit')
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('git',args,{cwd:info.root,timeoutMs:120000,env:gitServices.gitEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'git commit failed. Git hooks may have blocked the commit.')
+ logWorkspaceAction(input.projectId,'git_commit',`${status.branch||'HEAD'}: ${message.split('\n')[0].slice(0,120)}`)
+ return{ok:true,output,status:await readGitStatus(input.projectId)}
+})
+ipcMain.handle('git:init',async(_,projectId)=>{
+ const info=await gitRepoInfo(projectId)
+ if(info.isRepo)return{ok:true,output:'This project is already a Git repository.',status:await readGitStatus(projectId)}
+ if(!info.available)throw new Error(info.message)
+ const approved=await confirmGitAction('Approve git init',`Initialize a Git repository in ${info.root}?`,`${gitDisplayCommand(['git','init'])}\n\nWorking directory: ${info.root}`, 'Initialize repository')
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('git',['init'],{cwd:info.root,timeoutMs:30000,env:gitServices.gitEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'git init failed.')
+ logWorkspaceAction(projectId,'git_init','Initialized Git repository')
+ return{ok:true,output,status:await readGitStatus(projectId)}
+})
+ipcMain.handle('git:branch-create',async(_,input)=>{
+ if(!input||typeof input!=='object')throw new Error('Invalid branch request.')
+ const name=gitServices.validateBranchName(input.name)
+ const status=await readGitStatus(input.projectId)
+ if(!status.isRepo)throw new Error(status.message)
+ if(status.branch===name)throw new Error('That branch is already active.')
+ const args=['checkout','-b',name]
+ const approved=await confirmGitAction('Approve new branch',`Create and switch to branch ${name}?`,`${gitDisplayCommand(['git',...args])}\n\nWorking directory: ${status.root}`, 'Create branch')
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('git',args,{cwd:status.root,timeoutMs:60000,env:gitServices.gitEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'git checkout -b failed. The branch may already exist or the working tree may conflict.')
+ logWorkspaceAction(input.projectId,'git_branch_create',name)
+ return{ok:true,output,status:await readGitStatus(input.projectId)}
+})
+ipcMain.handle('git:branch-switch',async(_,input)=>{
+ if(!input||typeof input!=='object')throw new Error('Invalid branch request.')
+ const name=gitServices.validateBranchName(input.name)
+ const status=await readGitStatus(input.projectId)
+ if(!status.isRepo)throw new Error(status.message)
+ if(status.branch===name)return{ok:true,output:`Already on ${name}.`,status}
+ const exists=await gitServices.runProcess('git',['show-ref','--verify','--quiet',`refs/heads/${name}`],{cwd:status.root,timeoutMs:10000,env:gitServices.gitEnv()})
+ if(exists.code!==0)throw new Error(`Local branch ${name} was not found.`)
+ const args=['checkout',name]
+ const approved=await confirmGitAction('Approve branch switch',`Switch from ${status.branch||'HEAD'} to ${name}?`,`${gitDisplayCommand(['git',...args])}\n\nUncommitted changes may carry over or block the switch. Working directory: ${status.root}`, 'Switch branch')
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('git',args,{cwd:status.root,timeoutMs:60000,env:gitServices.gitEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'git checkout failed. Commit or stash uncommitted changes first.')
+ logWorkspaceAction(input.projectId,'git_branch_switch',name)
+ return{ok:true,output,status:await readGitStatus(input.projectId)}
+})
+function chooseGitRemote(input,remotes){
+ const requested=String(input?.remote||'').trim()
+ const remote=requested||(remotes.some(item=>item.name==='origin')?'origin':remotes[0]?.name||'')
+ if(!remote||!remotes.some(item=>item.name===remote))throw new Error('Add a Git remote or choose an existing remote first.')
+ return remote
+}
+ipcMain.handle('git:pull',async(_,input)=>{
+ if(!input||typeof input!=='object')throw new Error('Invalid Git pull request.')
+ const info=await gitRepoInfo(input.projectId)
+ if(!info.isRepo)throw new Error(info.message)
+ const status=await readGitStatus(input.projectId)
+ if(status.detached||!status.branch)throw new Error('Check out a branch before pulling.')
+ const remoteList=await gitServices.runProcess('git',['remote'],{cwd:info.root,timeoutMs:10000,env:gitServices.gitEnv()})
+ const remotes=String(remoteList.stdout||'').split(/\r?\n/).map(value=>value.trim()).filter(Boolean)
+ const remote=input.remote?chooseGitRemote(input,remotes.map(name=>({name}))):''
+ const args=status.upstream&&(!remote||status.upstream.split('/')[0]===remote)?['pull','--ff-only']:['pull','--ff-only',chooseGitRemote(input,remotes.map(name=>({name}))),status.branch]
+ const approved=await confirmGitAction('Approve Git pull',`Fast-forward ${status.branch} from ${status.upstream||remote||'remote'}?`,`${gitDisplayCommand(['git',...args])}\n\nOnly fast-forward pulls are allowed; NOVA LAB will not create a merge commit. Working directory: ${info.root}`, 'Pull changes')
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('git',args,{cwd:info.root,timeoutMs:180000,env:gitServices.gitEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'git pull failed. Resolve local changes or divergence first.')
+ logWorkspaceAction(input.projectId,'git_pull',`${status.branch} · ${output.slice(0,160)||'updated'}`)
+ return{ok:true,output,status:await readGitStatus(input.projectId)}
+})
+ipcMain.handle('git:push',async(_,input)=>{
+ if(!input||typeof input!=='object')throw new Error('Invalid Git push request.')
+ const info=await gitRepoInfo(input.projectId)
+ if(!info.isRepo)throw new Error(info.message)
+ const status=await readGitStatus(input.projectId)
+ if(status.detached||!status.branch)throw new Error('Check out a branch before pushing.')
+ const remoteList=await gitServices.runProcess('git',['remote'],{cwd:info.root,timeoutMs:10000,env:gitServices.gitEnv()})
+ const remotes=String(remoteList.stdout||'').split(/\r?\n/).map(value=>value.trim()).filter(Boolean).map(name=>({name}))
+ const remote=chooseGitRemote(input,remotes)
+ const args=['push','-u',remote,status.branch]
+ const approved=await confirmGitAction('Approve Git push',`Push ${status.branch} to ${remote}?`,`${gitDisplayCommand(['git',...args])}\n\nThis contacts the configured remote and sets the upstream branch. Working directory: ${info.root}`, 'Push commits')
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('git',args,{cwd:info.root,timeoutMs:180000,env:gitServices.gitEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'git push failed. Check remote permissions, credentials, and divergence.')
+ logWorkspaceAction(input.projectId,'git_push',`${remote}/${status.branch} · ${output.slice(0,160)||'pushed'}`)
+ return{ok:true,output,status:await readGitStatus(input.projectId)}
+})
+
+async function readGithubAuth(){
+ if(githubAuthCache.value&&Date.now()-githubAuthCache.at<60000)return githubAuthCache.value
+ const result=await gitServices.runProcess('gh',['auth','status'],{timeoutMs:6000,env:gitServices.ghEnv()})
+ const parsed=gitServices.parseGitHubAuth(`${result.stdout||''}\n${result.stderr||''}`)
+ const missing=result.code===-1&&/ENOENT|not recognized|not found/i.test(result.stderr||'')
+ const value={available:!missing,...parsed,message:missing?'GitHub CLI (gh) is not installed or not on PATH.':(result.code===-2?'GitHub CLI authentication check timed out.':parsed.message)}
+ githubAuthCache={at:Date.now(),value}
+ return value
+}
+async function readGithubRepo(projectId){
+ const info=await gitRepoInfo(projectId)
+ if(!info.isRepo)return{repo:null,message:info.message}
+ const result=await gitServices.runProcess('gh',['repo','view','--json','nameWithOwner,description,url,defaultBranchRef,isPrivate,viewerPermission,stargazerCount'],{cwd:info.root,timeoutMs:20000,env:gitServices.ghEnv()})
+ if(result.code!==0)return{repo:null,message:gitServices.cleanOutput(result.stderr)||gitServices.cleanOutput(result.stdout)||'No GitHub repository is linked to this project.'}
+ return{repo:gitServices.parseGitHubRepo(result.stdout),message:'GitHub repository read through the GitHub CLI.'}
+}
+ipcMain.handle('github:status',async(_,projectId)=>{
+ const auth=await readGithubAuth()
+ let repo=null,repoMessage=''
+ if(auth.authenticated){
+  const linked=await readGithubRepo(projectId)
+  repo=linked.repo
+  repoMessage=linked.message
+ }
+ return{...auth,repo,repoMessage}
+})
+async function readGithubList(projectId,args,kind){
+ const auth=await readGithubAuth()
+ if(!auth.available)return{items:[],message:'GitHub CLI (gh) is not installed or not on PATH.'}
+ if(!auth.authenticated)return{items:[],message:'Authenticate the GitHub CLI with gh auth login first.'}
+ const info=await gitRepoInfo(projectId)
+ if(!info.isRepo)return{items:[],message:info.message}
+ const result=await gitServices.runProcess('gh',args,{cwd:info.root,timeoutMs:25000,env:gitServices.ghEnv()})
+ if(result.code!==0)return{items:[],message:gitServices.cleanOutput(result.stderr)||gitServices.cleanOutput(result.stdout)||'GitHub CLI request failed.'}
+ let items
+ if(kind==='pulls')items=gitServices.parseGitHubPulls(result.stdout)
+ else if(kind==='issues')items=gitServices.parseGitHubIssues(result.stdout)
+ else{
+  const linked=await readGithubRepo(projectId)
+  items=gitServices.parseGitHubReleases(result.stdout,linked.repo?.url||'')
+ }
+ const label=kind==='pulls'?'pull requests':kind
+ const empty=kind==='pulls'?'No open pull requests returned for this repository.':kind==='issues'?'No open issues returned for this repository.':'No releases returned for this repository.'
+ return{items,message:items.length?`Read ${items.length} ${label} from GitHub.`:empty}
+}
+ipcMain.handle('github:pulls',(_,projectId)=>readGithubList(projectId,['pr','list','--limit','20','--json','number,title,state,isDraft,url,headRefName,baseRefName,author,updatedAt,reviewDecision'],'pulls'))
+ipcMain.handle('github:issues',(_,projectId)=>readGithubList(projectId,['issue','list','--limit','20','--json','number,title,state,url,author,updatedAt,labels'],'issues'))
+ipcMain.handle('github:releases',(_,projectId)=>readGithubList(projectId,['release','list','--limit','10','--json','tagName,name,isDraft,isPrerelease,isLatest,publishedAt'],'releases'))
+ipcMain.handle('github:create-pull',async(_,input)=>{
+ if(!input||typeof input!=='object')throw new Error('Invalid pull request.')
+ const info=await gitRepoInfo(input.projectId)
+ if(!info.isRepo)throw new Error(info.message)
+ const auth=await readGithubAuth()
+ if(!auth.authenticated)throw new Error('Authenticate the GitHub CLI with gh auth login first.')
+ const title=String(input.title||'').replace(/[\r\n]+/g,' ').trim().slice(0,256)
+ if(!title)throw new Error('Enter a pull request title.')
+ const body=String(input.body||'').replaceAll('\0','').slice(0,gitServices.LIMITS.maxPullBody)
+ const base=input.base?gitServices.validateBranchName(input.base):''
+ const head=input.head?gitServices.validateBranchName(input.head):''
+ const draft=Boolean(input.draft)
+ const args=['pr','create','--title',title,'--body',body]
+ if(base)args.push('--base',base)
+ if(head)args.push('--head',head)
+ if(draft)args.push('--draft')
+ const approved=await confirmGitAction('Create GitHub pull request',`Create pull request “${title}”?`,`${gitDisplayCommand(['gh',...args])}\n\nWorking directory: ${info.root}\nThe GitHub CLI will use its own authenticated session.`, 'Create pull request')
+ if(!approved)return{cancelled:true}
+ const result=await gitServices.runProcess('gh',args,{cwd:info.root,timeoutMs:120000,env:gitServices.ghEnv()})
+ const output=gitServices.cleanOutput(`${result.stdout||''}\n${result.stderr||''}`)
+ if(result.code!==0)throw new Error(output||'gh pr create failed. Check the branch is pushed and has an upstream.')
+ const url=(output.match(/https:\/\/\S+\/pull\/\d+/)||[])[0]||null
+ logWorkspaceAction(input.projectId,'github_pull_request_create',`${title}${url?` · ${url}`:''}`)
+ return{ok:true,url,output}
+})
+
+async function readAndroidDashboard(){
+ if(androidDashboardCache.value&&Date.now()-androidDashboardCache.at<30000)return androidDashboardCache.value
+ let value
+ try{
+  const result=await gitServices.runProcess(findAdb(),['devices','-l'],{timeoutMs:5000})
+  if(result.code!==0)value={available:false,deviceCount:0,authorizedCount:0,message:gitServices.cleanOutput(result.stderr)||gitServices.cleanOutput(result.stdout)||'ADB device list unavailable.'}
+  else{
+   const devices=phase4.parseAdbDevices(result.stdout)
+   value={available:true,deviceCount:devices.length,authorizedCount:devices.filter(device=>device.state==='device').length,message:devices.length?`${devices.length} ADB device(s) reported.`:'No ADB devices are currently connected.'}
+  }
+ }catch(error){value={available:false,deviceCount:0,authorizedCount:0,message:String(error.message||error)}}
+ androidDashboardCache={at:Date.now(),value}
+ return value
+}
+function dashboardActivity(){
+ const entries=[]
+ for(const row of rows('SELECT id,name,created_at,updated_at,last_opened_at FROM projects ORDER BY COALESCE(last_opened_at,updated_at,created_at) DESC LIMIT 6'))entries.push(dashboardServices.activityEntry({id:`project:${row.id}`,kind:'project',title:row.last_opened_at?'Project opened':'Project updated',detail:row.name,at:row.last_opened_at||row.updated_at||row.created_at,projectId:row.id}))
+ for(const row of rows('SELECT r.id,r.status,r.request,r.created_at,p.name AS project_name FROM ai_team_runs r JOIN projects p ON p.id=r.project_id ORDER BY r.created_at DESC LIMIT 5'))entries.push(dashboardServices.activityEntry({id:`team:${row.id}`,kind:'team',title:`Team run ${row.status||'updated'}`,detail:`${row.project_name} · ${row.request||''}`,at:row.created_at,projectId:row.id}))
+ for(const row of rows('SELECT t.id,t.status,t.description,t.created_at,t.project_id,p.name AS project_name FROM ai_tasks t JOIN projects p ON p.id=t.project_id ORDER BY t.created_at DESC LIMIT 5'))entries.push(dashboardServices.activityEntry({id:`task:${row.id}`,kind:'task',title:`AI task ${row.status||'updated'}`,detail:`${row.project_name} · ${row.description||''}`,at:row.created_at,projectId:row.project_id}))
+ for(const row of rows('SELECT b.id,b.variant,b.status,b.created_at,b.project_id,p.name AS project_name FROM android_build_history b JOIN projects p ON p.id=b.project_id ORDER BY b.created_at DESC LIMIT 4'))entries.push(dashboardServices.activityEntry({id:`build:${row.id}`,kind:'build',title:`Android ${row.variant||''} build ${row.status||'finished'}`.trim(),detail:row.project_name,at:row.created_at,projectId:row.project_id}))
+ for(const row of rows('SELECT id,command,distro,exit_code,created_at FROM linux_command_history ORDER BY created_at DESC LIMIT 4'))entries.push(dashboardServices.activityEntry({id:`linux:${row.id}`,kind:'command',title:`Linux command · exit ${row.exit_code??'unknown'}`,detail:`${row.distro||'Linux'} · ${row.command||''}`,at:row.created_at}))
+ for(const row of rows('SELECT l.id,l.action_type,l.detail,l.created_at,l.project_id,p.name AS project_name FROM ai_execution_logs l LEFT JOIN projects p ON p.id=l.project_id ORDER BY l.created_at DESC LIMIT 6')){
+  const type=String(row.action_type||'workspace_action')
+  const kind=type.startsWith('git_')?'git':type.startsWith('github_')?'pull':type.includes('asset')?'asset':'workspace'
+  const label=type.replaceAll('_',' ')
+  entries.push(dashboardServices.activityEntry({id:`log:${row.id}`,kind,title:`${label.charAt(0).toUpperCase()}${label.slice(1)}`,detail:`${row.project_name||'Workspace'}${row.detail?` · ${row.detail}`:''}`,at:row.created_at,projectId:row.project_id}))
+ }
+ for(const row of rows('SELECT id,command,exit_code,created_at FROM terminal_logs ORDER BY created_at DESC LIMIT 3'))entries.push(dashboardServices.activityEntry({id:`terminal:${row.id}`,kind:'command',title:`Terminal command · exit ${row.exit_code??'unknown'}`,detail:row.command||'',at:row.created_at}))
+ return dashboardServices.buildActivityFeed(entries,8)
+}
+ipcMain.handle('dashboard:metrics',async()=>{
+ const projectRows=rows('SELECT archived FROM projects')
+ const [tools,ollamaState,auth,android]=await Promise.all([detectEnvironmentTools(),readOllamaState(),readGithubAuth(),readAndroidDashboard()])
+ const toolSummary=dashboardServices.summarizeTools(tools)
+ const gitTool=tools.find(tool=>tool.name==='git')
+ const ollama=dashboardServices.summarizeOllama(ollamaState,{installed:tools.some(tool=>tool.name==='ollama'&&tool.installed)})
+ return{
+  refreshedAt:new Date().toISOString(),
+  projects:dashboardServices.summarizeProjects(projectRows),
+  agents:dashboardServices.summarizeAgents(listAiAgents()),
+  tools:{...toolSummary,items:tools,scannedAt:new Date(environmentToolsCache.at||Date.now()).toISOString()},
+  ollama,
+  git:{available:Boolean(gitTool?.installed),version:gitTool?.installed?String(gitTool.version||''):null,message:gitTool?.installed?'Git is available on PATH.':'Git was not detected on PATH.'},
+  github:auth,
+  android,
+  terminal:{activeSessions:terminalSessions.size,recentCommands:Number(rows('SELECT COUNT(*) AS count FROM terminal_logs')[0]?.count||0)},
+  activity:dashboardActivity(),
+ }
+})
 
 function createWindow() {
   const window = new BrowserWindow({ width: 1440,height:960,minWidth:920,minHeight:680,backgroundColor:'#0b0b10',title:'NOVA LAB',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true} })
