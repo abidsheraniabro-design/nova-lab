@@ -25,7 +25,7 @@ function App() {
   return <MainApp/>
 }
 function MainApp() {
-  const [active, setActive] = useState('Dashboard')
+  const [active, setActive] = useState('AI Team')
   const [showComposer, setShowComposer] = useState(false)
   const [idea, setIdea] = useState('')
   const [projects, setProjects] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('nova-project-briefs') ?? '[]') as string[] } catch { return [] } })

@@ -41,6 +41,12 @@ See [provider setup](docs/AI_PROVIDERS.md), [Ollama setup](docs/OLLAMA_SETUP.md)
 
 Phase 4 support limits and platform testing are documented in [Phase 4 report](docs/PHASE_4_REPORT.md).
 
+## Windows release workflow
+
+The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. Pushing a `v*` tag also publishes and downloads back the GitHub Release assets for checksum verification. Until that workflow succeeds for a tag, no Windows installer or release should be considered available. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
+
+Fresh installs open the AI workspace. A local project can be created without configuring a provider; cloud agents remain unavailable until an official provider connection test succeeds. ChatGPT subscriptions do not include OpenAI API billing, and third-party CLI access depends on the provider's official supported workflow.
+
 ## Requirements
 
 - Node.js 22 or newer.

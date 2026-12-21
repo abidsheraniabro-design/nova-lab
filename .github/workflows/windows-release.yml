@@ -1,0 +1,114 @@
+name: Windows x64 build and release
+
+on:
+  push:
+    branches: [final-windows-release]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configure pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.22.0
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Electron entry points
+        shell: pwsh
+        run: |
+          node --check electron/main.cjs
+          node --check electron/preload.cjs
+          node --check electron/phase4-services.cjs
+
+      - name: TypeScript and renderer production build
+        run: pnpm build
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit and integration tests
+        run: pnpm test
+
+      - name: Package Windows x64 NSIS and portable applications
+        run: pnpm exec electron-builder --win nsis portable --x64 --publish never
+
+      - name: Smoke-test the NSIS installation and app launch
+        shell: pwsh
+        run: ./scripts/windows-installer-smoke.ps1
+
+      - name: Verify artifacts and calculate SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $PWD 'release/NOVA-LAB-Setup.exe'
+          $portable = Join-Path $PWD 'release/NOVA-LAB-Portable.exe'
+          foreach ($file in @($setup, $portable)) {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required release artifact is missing: $file" }
+            if ((Get-Item -LiteralPath $file).Length -le 0) { throw "Release artifact is empty: $file" }
+          }
+          $lines = foreach ($file in @($setup, $portable)) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+            "$hash  $([IO.Path]::GetFileName($file))"
+          }
+          $lines | Set-Content -Encoding ascii (Join-Path $PWD 'release/SHA256SUMS.txt')
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-lab-windows-x64
+          path: |
+            release/NOVA-LAB-Setup.exe
+            release/NOVA-LAB-Portable.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish and verify GitHub Release assets for version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag `
+            release/NOVA-LAB-Setup.exe `
+            release/NOVA-LAB-Portable.exe `
+            release/SHA256SUMS.txt `
+            --title 'NOVA LAB — Windows x64 Initial Release' `
+            --notes-file docs/RELEASE_NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation or asset upload failed.' }
+          $download = Join-Path $env:RUNNER_TEMP 'nova-lab-release-download'
+          New-Item -ItemType Directory -Force -Path $download | Out-Null
+          gh release download $tag --dir $download
+          if ($LASTEXITCODE -ne 0) { throw 'Release download verification failed.' }
+          foreach ($name in @('NOVA-LAB-Setup.exe', 'NOVA-LAB-Portable.exe', 'SHA256SUMS.txt')) {
+            if (!(Test-Path -LiteralPath (Join-Path $download $name) -PathType Leaf)) { throw "Published asset could not be downloaded: $name" }
+          }
+          Push-Location $download
+          try {
+            $lines = Get-Content SHA256SUMS.txt
+            foreach ($line in $lines) {
+              if ($line -notmatch '^([a-f0-9]{64})  (.+)$') { throw "Malformed checksum line: $line" }
+              $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Matches[2]).Hash.ToLowerInvariant()
+              if ($actual -ne $Matches[1]) { throw "Downloaded release asset checksum mismatch: $($Matches[2])" }
+            }
+          } finally { Pop-Location }

@@ -1,0 +1,17 @@
+# Known limitations
+
+NOVA LAB is an early-stage development workspace and does not meet the entire final master prompt yet.
+
+- AI collaboration is sequential in one conversation. There is no team-leader recommendation engine, per-agent worktree/branch isolation, automatic code integration, or conflict-aware merge flow.
+- Prompt-to-App creates a structured screen schema, not a complete multi-screen project or backend. Screenshot-to-code and automatic dependency installation are not implemented.
+- Visual Builder currently has a limited flat component model; nested groups, robust drag/resize, reusable components and screen navigation are incomplete.
+- Preview runs an existing web dev script. It does not manage Expo Go, React Native native preview or EAS builds.
+- Terminal execution is one-shot with explicit approval. There are no persistent sessions, terminal tabs, session recovery or session-scoped secret environment variables.
+- Android tools are detected but not installed/configured by a SDK Manager. Gradle builds use an existing wrapper. Signing setup, reliable APK signature checks, device launch and EAS build integration are not implemented.
+- The WinGet catalog is small and does not show actual package size, support pause/resume, validate package signatures in NOVA LAB, or provide repair/path controls.
+- Hardware metrics include OS CPU/RAM/disk and NVIDIA telemetry where `nvidia-smi` works. Other GPU vendors, generic temperature, fans and transparent overlay behavior are not implemented.
+- No complete first-launch setup wizard exists. The initial route now opens AI Team, with local project creation and provider configuration available.
+- GitHub source management and UI actions (clone/push/PR/merge) are not implemented as a full in-app workflow. The final release workflow uses GitHub Actions and a repository-scoped `GITHUB_TOKEN`.
+- Windows packaging and runtime cannot be asserted until the new genuine Windows runner completes. A CI smoke check is not equivalent to testing all flows on a user's Windows 11 laptop.
+- Native final iOS builds require Apple's macOS/Xcode toolchain. EAS cloud services require an Expo account and may incur charges.
+- No installer, SDK, model or hosting cost is asserted as free. Provider billing and cloud build terms remain with the provider.

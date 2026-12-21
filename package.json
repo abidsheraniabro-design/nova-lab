@@ -2,6 +2,7 @@
   "name": "nova-lab",
   "private": true,
   "version": "0.1.0",
+  "packageManager": "pnpm@12.22.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env NOVA_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
@@ -56,15 +57,25 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
     "nsis": {
+      "artifactName": "NOVA-LAB-Setup.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "NOVA LAB"
+    },
+    "portable": {
+      "artifactName": "NOVA-LAB-Portable.exe"
     }
   }
 }
