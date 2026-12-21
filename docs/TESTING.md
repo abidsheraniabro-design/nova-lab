@@ -4,7 +4,8 @@
 
 - Host (Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0): `pnpm build` passed (`tsc -b && vite build`), `pnpm lint` passed with no warnings, and `pnpm test` passed 113 tests with 1 platform-specific host-shell integration test skipped (17 test files passed, 1 skipped; 114 total tests). `node --check` passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/git-services.cjs`, and `electron/dashboard-services.cjs`.
 - New tests cover Git/GitHub parsing and validation, Git/GitHub environment construction, process output caps/timeouts/spawn failures, real temporary-repository Git output (unborn status, staged rename with unstaged edit, untracked files, log, branches, remotes, diff), dashboard summaries, and bounded deduplicated activity ordering.
-- Local checks read only local Git/GitHub CLI data; live GitHub PR creation, real remote push/pull, and screen-by-screen Electron GUI approval flows were not executed without a Windows GUI runtime or real network/provider accounts. Windows x64 CI results for the v0.4.0 tag are recorded in [RELEASE_REPORT.md](RELEASE_REPORT.md).
+- Windows x64 GitHub Actions run `50848101161` (branch) and tag run `50849342856` (v0.4.0): locked install, `node --check` for entry points including `git-services.cjs` and `dashboard-services.cjs`, build, lint, 114 tests across 18 files (including the PowerShell host-shell integration test), NSIS/portable packaging, NSIS install/start/uninstall smoke test, SHA256 generation, and release asset download/checksum verification all passed. See [RELEASE_REPORT.md](RELEASE_REPORT.md).
+- Not verified in this environment: interactive Electron GUI click-through of the Git/GitHub hub and live dashboard on Windows, actual GitHub pull request creation or push/pull against external credentials, real Windows 11 upgrade from v0.3.0 user data, and live provider accounts.
 
 ## v0.3.0 Visual Builder 2.0 verification
 
