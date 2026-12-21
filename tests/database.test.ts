@@ -20,8 +20,9 @@ describe('local SQLite persistence',()=>{
   expect(value(previous,'SELECT name FROM projects WHERE id=?',['kept'])?.name).toBe('Phase 2')
   expect(value(previous,'SELECT value FROM settings WHERE key=?',['theme'])?.value).toBe('"light"')
   expect(value(previous,"SELECT name FROM sqlite_master WHERE type='table' AND name='ai_tasks'")?.name).toBe('ai_tasks')
-  expect(value(previous,'SELECT COUNT(*) AS count FROM schema_migrations')?.count).toBe(3)
+  expect(value(previous,'SELECT COUNT(*) AS count FROM schema_migrations')?.count).toBe(4)
   expect(value(previous,"SELECT name FROM sqlite_master WHERE type='table' AND name='visual_builder_components'")?.name).toBe('visual_builder_components')
+  expect(value(previous,"SELECT name FROM sqlite_master WHERE type='table' AND name='terminal_sessions'")?.name).toBe('terminal_sessions')
   previous.close()
  })
  it('creates the schema and persists workspace settings after export and reopen',()=>{
@@ -38,5 +39,6 @@ describe('local SQLite persistence',()=>{
   expect(value(db,'SELECT value FROM project_settings WHERE project_id=? AND key=?',['p1','language'])?.value).toBe('"typescript"')
  })
  it('cascades project configuration deletion',()=>{db.run('DELETE FROM projects WHERE id=?',['p1']);expect(value(db,'SELECT value FROM project_settings WHERE project_id=?',['p1'])).toBeNull()})
+ it('persists terminal sessions and associates command logs with them',()=>{const now=new Date().toISOString();db.run('INSERT INTO projects(id,name,root,created_at,updated_at) VALUES(?,?,?,?,?)',['terminal-project','Terminal','/terminal',now,now]);db.run('INSERT INTO terminal_sessions(id,project_id,profile,cwd,status,created_at,last_used_at) VALUES(?,?,?,?,?,?,?)',['s1','terminal-project','bash','/terminal','running',now,now]);db.run('INSERT INTO terminal_logs(id,project_id,session_id,command,exit_code,output,created_at) VALUES(?,?,?,?,?,?,?)',['l1','terminal-project','s1','pwd',0,'/terminal',now]);expect(value(db,'SELECT profile,status FROM terminal_sessions WHERE id=?',['s1'])).toEqual({profile:'bash',status:'running'});expect(value(db,'SELECT command,output FROM terminal_logs WHERE session_id=?',['s1'])).toEqual({command:'pwd',output:'/terminal'})})
  afterAll(()=>db?.close())
 })

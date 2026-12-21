@@ -6,7 +6,7 @@ NOVA LAB is an early-stage development workspace and does not meet the entire fi
 - Prompt-to-App creates a structured screen schema, not a complete multi-screen project or backend. Screenshot-to-code and automatic dependency installation are not implemented.
 - Visual Builder currently has a limited flat component model; nested groups, robust drag/resize, reusable components and screen navigation are incomplete.
 - Preview runs an existing web dev script. It does not manage Expo Go, React Native native preview or EAS builds.
-- Terminal execution is one-shot with explicit approval. There are no persistent sessions, terminal tabs, session recovery or session-scoped secret environment variables.
+- Terminal sessions persist as live PowerShell, Command Prompt, Bash, or WSL shell processes and are project-scoped. Output/history are bounded and common credential assignments are redacted before SQLite persistence. App restart interrupts a live shell; “resume” opens a new shell rather than restoring the process. There is no PTY, so full-screen TUI programs are not supported. Secret environment variables are not exposed as a dedicated secure session feature.
 - Android tools are detected but not installed/configured by a SDK Manager. Gradle builds use an existing wrapper. Signing setup, reliable APK signature checks, device launch and EAS build integration are not implemented.
 - The WinGet catalog is small and does not show actual package size, support pause/resume, validate package signatures in NOVA LAB, or provide repair/path controls.
 - Hardware metrics include OS CPU/RAM/disk and NVIDIA telemetry where `nvidia-smi` works. Other GPU vendors, generic temperature, fans and transparent overlay behavior are not implemented.

@@ -22,7 +22,7 @@ Security guarantees are limited by Electron/OS behavior and the current implemen
 
 ## Phase 4 system and build operations
 
-WSL, ADB, environment and Gradle calls use fixed executable names and argument arrays with `shell:false`, except that the explicitly user-entered Linux command is passed to bash as one argument following a confirmation dialog. Linux commands all require a native run confirmation; destructive/elevated patterns receive a warning label. NOVA LAB never injects `sudo` into a command, though a user can type it and must approve it. Package changes and WSL unregister have separate confirmation dialogs.
+WSL, ADB, environment and Gradle calls use fixed executable names and argument arrays with `shell:false`. Persistent terminal commands are sent only to a registered project shell after a native approval dialog; they run with the current user's OS permissions and are not OS-sandboxed. Destructive/elevated patterns receive a warning label. NOVA LAB never injects `sudo` into a command, though a user can type it and must approve it. Stored terminal command/output history is bounded and redacts common credential assignments and Bearer tokens; this pattern-based redaction is not a guarantee against every secret format. Package changes and WSL unregister have separate confirmation dialogs.
 
 Gradle release builds use the project's existing signing configuration; NOVA LAB does not capture signing passwords or manage keystores. APK install/uninstall operations require a selected device and confirmation. Wi-Fi ADB connects only to the address entered by the user. Preview commands are confirmed and run in the selected project directory, but the dev server itself is project code and runs with the user's account permissions.
 

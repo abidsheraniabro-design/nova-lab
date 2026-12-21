@@ -41,6 +41,12 @@ const MIGRATION_3 = [
   'CREATE TABLE IF NOT EXISTS preview_sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, command TEXT NOT NULL, url TEXT, status TEXT NOT NULL, output TEXT NOT NULL DEFAULT "", started_at TEXT NOT NULL, stopped_at TEXT, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
   'CREATE TABLE IF NOT EXISTS environment_installations (id TEXT PRIMARY KEY, name TEXT NOT NULL, component_type TEXT NOT NULL, version TEXT, install_path TEXT, status TEXT NOT NULL, source TEXT, checked_at TEXT NOT NULL)',
 ]
+const MIGRATION_4 = [
+  'ALTER TABLE terminal_logs ADD COLUMN session_id TEXT',
+  'CREATE TABLE IF NOT EXISTS terminal_sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, profile TEXT NOT NULL, distro TEXT NOT NULL DEFAULT "", cwd TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE INDEX IF NOT EXISTS idx_terminal_sessions_project_recent ON terminal_sessions(project_id,last_used_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_terminal_logs_session_recent ON terminal_logs(session_id,created_at DESC)',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -50,5 +56,6 @@ function initializeSchema(database) {
   apply(1,MIGRATION_1)
   apply(2,MIGRATION_2)
   apply(3,MIGRATION_3)
+  apply(4,MIGRATION_4)
 }
 module.exports={initializeSchema}

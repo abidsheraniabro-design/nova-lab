@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest'
 import ts from 'typescript'
-import {commandRequiresApproval,createHardwareSampler,designReducer,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseWslList,parseWslOnline} from '../electron/phase4-services.cjs'
+import {commandRequiresApproval,createHardwareSampler,designReducer,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseTerminalExit,parseWslList,parseWslOnline,redactTerminalLog,terminalCommandFrame,terminalSessionSpec} from '../electron/phase4-services.cjs'
 
 describe('Phase 4 platform adapters',()=>{
  it('parses actual WSL distribution rows, online names, and default marker',()=>{
@@ -16,11 +16,22 @@ describe('Phase 4 platform adapters',()=>{
   expect(hasApkZipSignature(Buffer.from([0x50,0x4b,0x05,0x06]))).toBe(false)
   expect(hasApkZipSignature(Buffer.from([0x50,0x4b]))).toBe(false)
  })
+ it('creates explicit persistent terminal profiles and frames commands for exit reporting',()=>{
+  expect(terminalSessionSpec('powershell',{platform:'win32',cwd:'C:\\work',sessionId:'s'})).toMatchObject({executable:'powershell.exe',cwd:'C:\\work'})
+  expect(terminalSessionSpec('cmd',{platform:'win32',comSpec:'C:\\Windows\\System32\\cmd.exe'}).args).toEqual(['/d','/q','/k'])
+  expect(terminalSessionSpec('wsl',{platform:'win32',distro:'Ubuntu',cwd:'~'}).args).toContain('Ubuntu')
+  expect(()=>terminalSessionSpec('wsl',{platform:'linux'})).toThrow(/not supported/)
+  const frame=terminalCommandFrame('bash','pwd','sid','token')
+  expect(frame.input).toContain('pwd\n__nova_status=$?')
+  expect(parseTerminalExit(`hello\n${frame.marker}0\n`,frame.marker)).toEqual({exitCode:0,output:'hello\n'})
+  expect(parseTerminalExit(`${frame.marker}`,frame.marker)).toBeNull()
+ })
  it('flags elevated and destructive Linux commands for confirmation',()=>{
   expect(commandRequiresApproval('sudo apt install git')).toBe(true)
   expect(commandRequiresApproval('rm -rf build')).toBe(true)
   expect(commandRequiresApproval('ls -la')).toBe(false)
  })
+ it('redacts credentials from persisted terminal history',()=>{expect(redactTerminalLog('API_KEY=abcd password: "hello world" Authorization: Bearer abc.def')).toBe('API_KEY=[REDACTED] password: [REDACTED] Authorization: Bearer [REDACTED]')})
  it('uses GPU values only from parsed nvidia-smi output',()=>{
   expect(parseNvidiaSmi('RTX 4060, 19, 1024, 8192, 48')).toMatchObject({name:'RTX 4060',percent:19,vramUsedBytes:1024*1024*1024,vramTotalBytes:8192*1024*1024,temperatureC:48})
   expect(parseNvidiaSmi('unknown, N/A, N/A, N/A, N/A')).toBeNull()

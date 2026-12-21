@@ -8,7 +8,7 @@ Environment: Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0.
 
 - `pnpm build` — TypeScript and Vite production build completed. The dashboard entry is about 253 kB uncompressed; AIWorkspace is lazy-loaded and Monaco remains lazy-loaded with local language/worker assets. Vite reports the existing Monaco chunk-size warning.
 - `pnpm lint` — Oxlint completed with no warnings or errors.
-- `pnpm test` — 28 tests across 7 files passed. Tests cover Phase 2 persistence and in-place Phase 3/4 migrations; provider adapter requests/statuses; context exclusions; encrypted credential refusal; task queuing; Phase 4 WSL/ADB parsers; elevated/destructive command classification; NVIDIA output parsing; unavailable telemetry; CPU delta readings; disabled hardware permissions; APK ZIP header validation; and component reducer/code generation.
+- `pnpm test` — 31 tests passed and 1 platform-specific host-shell integration test was skipped on Android. Coverage includes Phase 2 persistence and in-place migrations; provider adapter requests/statuses; context exclusions; encrypted credential refusal; task queuing; WSL/ADB parsers; elevated/destructive command classification; terminal credential redaction; NVIDIA output parsing; unavailable telemetry; CPU delta readings; disabled hardware permissions; APK ZIP header validation; and component reducer/code generation. Linux CI exercises consecutive framed Bash commands; the Windows release workflow exercises the PowerShell host-shell integration test.
 - Tests require no paid API credentials and do not make external requests.
 
 ## Not run
@@ -16,7 +16,7 @@ Environment: Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0.
 - Electron GUI interaction and Windows 11 x64 NSIS packaging: this development environment is Android/Linux ARM64 without a Windows desktop runtime.
 - Live provider credentials, live Anthropic/OpenAI/DeepSeek/Gemini accounts, installed Antigravity/OpenCode CLIs, and a running Ollama/model: not available for real external end-to-end tests.
 - WSL2, WinGet, Android SDK/ADB connected device, Android Gradle project, NVIDIA GPU, Windows floating window and actual device install/build: unavailable on the Android/Linux ARM64 host.
-- Terminal approval, project folder operations, Monaco browser worker interaction, and AI native approval dialogs: these require Electron renderer integration testing, which is not available in this environment.
+- Electron GUI approval flows and project folder operations still require packaged Windows runtime interaction tests. The persistent host-shell test does not exercise Electron IPC or native approval dialogs.
 
 ## Known limits
 
