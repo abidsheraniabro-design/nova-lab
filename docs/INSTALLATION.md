@@ -1,5 +1,7 @@
 # Installation
 
+On a new user profile, NOVA LAB opens a local first-launch guide before the AI workspace. It reports the operating system family, architecture, logical CPU count, RAM, and the OS network hint. The network hint is not an internet connectivity or provider authentication test. The guide can open AI provider configuration or local development-tool detection; it downloads nothing automatically. Use the **Setup** button in the top bar to reopen it.
+
 ## Windows x64
 
 The intended package is `NOVA-LAB-Setup.exe`, built by the repository's Windows x64 GitHub Actions workflow. Download it only from a verified GitHub Release asset once a release exists. Check the adjacent `SHA256SUMS.txt` against a locally calculated SHA256 hash before running it.

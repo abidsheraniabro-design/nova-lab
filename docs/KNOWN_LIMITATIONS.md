@@ -10,7 +10,7 @@ NOVA LAB is an early-stage development workspace and does not meet the entire fi
 - Android tools are detected but not installed/configured by a SDK Manager. Gradle builds use an existing wrapper. Signing setup, reliable APK signature checks, device launch and EAS build integration are not implemented.
 - The WinGet catalog is small and does not show actual package size, support pause/resume, validate package signatures in NOVA LAB, or provide repair/path controls.
 - Hardware metrics include OS CPU/RAM/disk and NVIDIA telemetry where `nvidia-smi` works. Other GPU vendors, generic temperature, fans and transparent overlay behavior are not implemented.
-- No complete first-launch setup wizard exists. The initial route now opens AI Team, with local project creation and provider configuration available.
+- The first-launch guide reports host basics and links to provider/tool setup, but it does not yet perform a full compatibility diagnosis, authenticate Antigravity, probe internet reachability, or install dependencies.
 - GitHub source management and UI actions (clone/push/PR/merge) are not implemented as a full in-app workflow. The final release workflow uses GitHub Actions and a repository-scoped `GITHUB_TOKEN`.
 - Windows packaging, persistent PowerShell command execution, and basic NSIS install/start/uninstall have passed on a genuine Windows x64 GitHub Actions runner. Screen-by-screen GUI interaction on a physical Windows 11 laptop and upgrade-preservation testing remain unverified.
 - Native final iOS builds require Apple's macOS/Xcode toolchain. EAS cloud services require an Expo account and may incur charges.

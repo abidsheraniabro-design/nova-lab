@@ -1,8 +1,12 @@
 import {describe,expect,it,vi} from 'vitest'
 import ts from 'typescript'
-import {commandRequiresApproval,createHardwareSampler,designReducer,generateAppCode,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseTerminalExit,parseWslList,parseWslOnline,redactTerminalLog,terminalCommandFrame,terminalSessionSpec,validateDesignTree} from '../electron/phase4-services.cjs'
+import {commandRequiresApproval,createHardwareSampler,createSystemSummary,designReducer,generateAppCode,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseTerminalExit,parseWslList,parseWslOnline,redactTerminalLog,terminalCommandFrame,terminalSessionSpec,validateDesignTree} from '../electron/phase4-services.cjs'
 
 describe('Phase 4 platform adapters',()=>{
+ it('reports only host values exposed by the operating-system adapter',()=>{
+  const summary=createSystemSummary({platform:'win32',osModule:{release:()=> '10.0.1',arch:()=> 'x64',cpus:()=>[{}, {}, {}],totalmem:()=>8*1024**3}})
+  expect(summary).toEqual({platform:'win32',release:'10.0.1',architecture:'x64',logicalCpus:3,totalMemoryBytes:8*1024**3})
+ })
  it('parses actual WSL distribution rows, online names, and default marker',()=>{
   expect(parseWslList('NAME                   STATE           VERSION\n* Ubuntu-24.04         Running         2\n  Debian               Stopped         2')).toEqual([{name:'Ubuntu-24.04',state:'running',version:2,isDefault:true},{name:'Debian',state:'stopped',version:2,isDefault:false}])
   expect(parseWslOnline('NAME              FRIENDLY NAME\nUbuntu            Ubuntu\nDebian            Debian GNU/Linux')).toEqual(['Ubuntu','Debian'])

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5 — first-launch setup
+
+- Adds a persistent first-launch welcome flow, opened before the AI workspace on new profiles.
+- Reports actual OS, CPU architecture, logical CPU count, and RAM through a narrow main-process IPC call; shows the OS online hint without treating it as a provider connection test.
+- Routes directly into AI provider setup or development tool detection and offers a setup button to reopen the guide.
+- Keeps provider credentials and dependency installation optional; the guide does not trigger downloads.
+
 ## 0.1.4 — nested visual builder operations
 
 - Deleting a visual builder group now removes all descendants, including deeply nested components.

@@ -1,3 +1,9 @@
+# NOVA LAB v0.1.5 — First-launch setup
+
+Adds a persistent first-launch guide with host summary and direct links to provider configuration and environment detection. The guide is local-only, does not download tools, and can be reopened from the top bar. Provider/API authentication and OS-reported network state remain distinct.
+
+This release is not published yet. It should be considered released only after its tagged Windows x64 workflow passes installer smoke and public asset verification.
+
 # NOVA LAB v0.1.4 — Builder reliability update
 
 This source update fixes nested visual builder operations: group deletion is recursive, group duplication preserves nested children, and invalid cyclic moves are rejected. Automated tests cover these cases. It also records the verified v0.1.3 Windows release asset details in `docs/RELEASE_REPORT.md`.

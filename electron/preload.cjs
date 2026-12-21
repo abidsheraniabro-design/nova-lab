@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('nova', Object.freeze({
+  system:Object.freeze({summary:()=>ipcRenderer.invoke('app:system-summary')}),
   projects: Object.freeze({ list:()=>ipcRenderer.invoke('projects:list'),create:name=>ipcRenderer.invoke('projects:create',name),import:()=>ipcRenderer.invoke('projects:import'),open:id=>ipcRenderer.invoke('projects:open',id),rename:(id,name)=>ipcRenderer.invoke('projects:rename',id,name),duplicate:id=>ipcRenderer.invoke('projects:duplicate',id),archive:(id,archived)=>ipcRenderer.invoke('projects:archive',id,archived),delete:(id,files)=>ipcRenderer.invoke('projects:delete',id,files),search:q=>ipcRenderer.invoke('projects:search',q) }),
   settings:Object.freeze({get:key=>ipcRenderer.invoke('settings:get',key),set:(key,value)=>ipcRenderer.invoke('settings:set',key,value)}),
   projectSettings:Object.freeze({get:(id,key)=>ipcRenderer.invoke('project-settings:get',id,key),set:(id,key,value)=>ipcRenderer.invoke('project-settings:set',id,key,value)}),

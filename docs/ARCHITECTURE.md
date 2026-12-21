@@ -1,5 +1,7 @@
 # Architecture
 
+The first-launch guide reads host summary values through the `app:system-summary` Electron IPC handler. The main process returns the operating system family/release, architecture, logical CPU count, and total RAM; the renderer stores only a setup-complete preference in SQLite. It separately labels `navigator.onLine` as the operating system network hint, not as proof of internet reachability or provider authentication. Setup actions only route to the provider or environment screens; they do not start downloads.
+
 ## Phase 1 and 2
 
 - **Renderer:** React + TypeScript + Vite. Dashboard and project manager are available offline. Monaco is loaded only when Code Studio opens; its workers and language assets are bundled locally.
