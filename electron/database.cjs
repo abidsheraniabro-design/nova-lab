@@ -68,6 +68,14 @@ const MIGRATION_7 = [
   'CREATE INDEX IF NOT EXISTS idx_ai_team_item_files_item ON ai_team_item_files(item_id)',
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_team_item_files_path ON ai_team_item_files(item_id,path)',
 ]
+const MIGRATION_8 = [
+  'ALTER TABLE visual_builder_projects ADD COLUMN breakpoints_json TEXT NOT NULL DEFAULT \'[{"id":"mobile","name":"Mobile","width":390},{"id":"tablet","name":"Tablet","width":768},{"id":"desktop","name":"Desktop","width":1024}]\'',
+  'ALTER TABLE visual_builder_screens ADD COLUMN position INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE visual_builder_components ADD COLUMN responsive_json TEXT NOT NULL DEFAULT "{}"',
+  'CREATE TABLE IF NOT EXISTS visual_builder_definitions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT "", tree_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_visual_builder_definitions_name ON visual_builder_definitions(project_id,name)',
+  'CREATE INDEX IF NOT EXISTS idx_visual_builder_definitions_project ON visual_builder_definitions(project_id,updated_at DESC)',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -81,5 +89,6 @@ function initializeSchema(database) {
   apply(5,MIGRATION_5)
   apply(6,MIGRATION_6)
   apply(7,MIGRATION_7)
+  apply(8,MIGRATION_8)
 }
 module.exports={initializeSchema}

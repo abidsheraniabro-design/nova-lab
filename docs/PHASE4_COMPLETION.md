@@ -22,7 +22,7 @@ Status snapshot for the final integration branch. This is a verification checkli
 - [ ] Android SDK Manager, signing configuration UI, EAS auth/build flows, APK signature verification and native Expo preview are not implemented.
 - [ ] Full multi-screen Prompt-to-App generation, backend/database/test generation and dependency install orchestration are not implemented.
 - [x] Visual builder supports nested groups, drag and drop, resize handles, dimensions, spacing and recursive layer display/code output.
-- [ ] Reusable component definitions, screen navigation runtime and responsive breakpoint rules remain incomplete.
+- [x] Reusable component definitions (primitive-only trees, insert/update/delete-with-placeholder), multi-screen navigation codegen, responsive breakpoints/overrides, and project image asset binding/import are implemented in v0.3.0; see [VISUAL_APP_BUILDER.md](VISUAL_APP_BUILDER.md) for limits and remaining GUI verification.
 - [ ] Worktree-based independent AI collaboration, leader recommendation, merge integration and conflict handling are not implemented.
 - [ ] Screenshot-to-code, GitHub repository/PR/release management UI, game engine workflows and broad dependency catalog are not implemented.
 - [ ] Windows first-run setup wizard and upgrade-preservation test are not implemented.

@@ -5,3 +5,14 @@
 .canvas-drop-hint{display:block;margin-top:8px;color:#9895a8;font-size:10px;text-align:center;pointer-events:none}
 .canvas-resize-handle{position:absolute;right:1px;bottom:1px;width:15px;height:15px;padding:0;border:0;border-right:3px solid #7559ed;border-bottom:3px solid #7559ed;border-radius:0 0 3px 0;background:transparent;cursor:nwse-resize;touch-action:none}
 .builder-layer-group{min-width:0}.builder-layer-group .layer-row{box-sizing:border-box}
+.canvas-node-hidden{opacity:.45;border:1px dashed #b76e79}
+.node-breakpoint-badge{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:4px;background:#fdecef;color:#a0475a;font-size:8px;text-transform:uppercase;letter-spacing:.04em}
+.node-component-name{margin-right:8px;color:#6d55c9;font-size:10px;font-weight:700}
+.canvas-node-instance{border:1px dashed #b8a9ef;background-image:linear-gradient(135deg,#f6f3ff33 25%,transparent 25%,transparent 50%,#f6f3ff33 50%,#f6f3ff33 75%,transparent 75%,transparent);background-size:12px 12px}
+.canvas-component-preview{margin-top:6px;padding:5px 6px;border:1px solid #e3ddf6;border-radius:6px;background:#ffffffcc;display:grid;gap:3px;pointer-events:none}
+.canvas-def-node{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:18px;border:1px solid #ece9f5;border-radius:4px;padding:3px 5px;font-size:10px}
+.canvas-def-hidden{opacity:.4}
+.canvas-def-type{font-size:7.5px;text-transform:uppercase;color:#887fae}
+.canvas-def-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+.canvas-def-node small{color:#a0475a;font-size:8px}
+.canvas-node-image{display:block;max-width:100%;max-height:180px;margin-top:6px;border-radius:6px;object-fit:contain;background:#f1f0f6;pointer-events:none}

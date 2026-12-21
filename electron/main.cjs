@@ -410,10 +410,183 @@ ipcMain.handle('ollama:delete',async(_,endpoint,model)=>{const answer=await dial
 ipcMain.handle('ollama:unload',async(_,endpoint,model)=>{const base=require('./ai-engine.cjs').normalizeBase(endpoint,'http://127.0.0.1:11434'),response=await fetch(`${base}/api/generate`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model,prompt:'',keep_alive:0,stream:false})});if(!response.ok)throw new Error(`Ollama returned HTTP ${response.status}.`);return true})
 ipcMain.handle('cli:check',async(_,type)=>{if(!['antigravity','opencode'].includes(type))throw new Error('Unsupported CLI.');return checkCli(type)})
 
-ipcMain.handle('builder:state:get',(_,projectId)=>{getProject(projectId);let project=dbRows('SELECT * FROM visual_builder_projects WHERE project_id=?',[projectId])[0];if(!project){const now=new Date().toISOString();run('INSERT INTO visual_builder_projects(project_id,framework,updated_at) VALUES(?,?,?)',[projectId,'react',now]);project=dbRows('SELECT * FROM visual_builder_projects WHERE project_id=?',[projectId])[0]}const screens=dbRows('SELECT * FROM visual_builder_screens WHERE project_id=? ORDER BY created_at',[projectId]).map(screen=>({id:screen.id,name:screen.name,width:screen.width,height:screen.height,background:screen.background,components:dbRows('SELECT * FROM visual_builder_components WHERE screen_id=? ORDER BY position',[screen.id]).map(node=>({id:node.id,type:node.component_type,parentId:node.parent_id,position:node.position,props:JSON.parse(node.props_json)}))}));return{framework:project.framework,activeScreenId:project.active_screen_id,screens}})
-ipcMain.handle('builder:generate',(_,input)=>{if(!input.screen||!Array.isArray(input.components))throw new Error('A screen and component list are required.');phase4.validateDesignTree(input.components);return phase4.generateScreenCode(input.screen,input.components,input.framework)})
-ipcMain.handle('builder:generate-app',(_,input)=>{if(!Array.isArray(input.screens))throw new Error('A screen list is required.');for(const screen of input.screens)phase4.validateDesignTree(screen.components||[]);return phase4.generateAppCode(input.screens,input.framework)})
-ipcMain.handle('builder:state:save',(_,input)=>{getProject(input.projectId);if(!['react','react-native'].includes(input.framework))throw new Error('Unsupported visual builder framework.');if(!Array.isArray(input.screens)||input.screens.length>40)throw new Error('A visual design may contain up to 40 screens.');const all=input.screens.flatMap(screen=>screen.components||[]);if(all.length>500)throw new Error('A visual design may contain up to 500 components.');const allowed=new Set(['text','button','input','image','card','container','list','navbar','tabs','dialog','form','table','icon','scroll']);for(const screen of input.screens){if(!Array.isArray(screen.components))throw new Error('Each screen must contain a component list.');if(typeof screen.background!=='undefined'&&!/^#[0-9a-fA-F]{6}$/.test(screen.background))throw new Error('Screen background must be a six-digit hexadecimal color.');phase4.validateDesignTree(screen.components)}for(const node of all){if(!allowed.has(node.type))throw new Error(`Unsupported component type: ${node.type}`);if(!node.id||String(node.id).length>100)throw new Error('Invalid component id.');if(Buffer.byteLength(JSON.stringify(node.props||{}))>12000)throw new Error('Component properties exceed the 12 KB limit.')}const now=new Date().toISOString();database.run('BEGIN IMMEDIATE');try{database.run('INSERT INTO visual_builder_projects(project_id,framework,active_screen_id,updated_at) VALUES(?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET framework=excluded.framework,active_screen_id=excluded.active_screen_id,updated_at=excluded.updated_at',[input.projectId,input.framework,input.activeScreenId||null,now]);const ids=dbRows('SELECT id FROM visual_builder_screens WHERE project_id=?',[input.projectId]);for(const screen of ids)database.run('DELETE FROM visual_builder_screens WHERE id=?',[screen.id]);for(const screen of input.screens){database.run('INSERT INTO visual_builder_screens(id,project_id,name,width,height,background,created_at) VALUES(?,?,?,?,?,?,?)',[screen.id,input.projectId,String(screen.name||'Screen').slice(0,80),Math.max(240,Math.min(1600,Number(screen.width)||390)),Math.max(320,Math.min(2200,Number(screen.height)||844)),screen.background||'#ffffff',now]);for(const node of screen.components||[])database.run('INSERT INTO visual_builder_components(id,screen_id,parent_id,component_type,position,props_json) VALUES(?,?,?,?,?,?)',[node.id,screen.id,node.parentId||null,node.type,Number(node.position)||0,JSON.stringify(node.props||{})])}database.run('COMMIT');saveDb()}catch(error){database.run('ROLLBACK');throw error}return true})
+function builderProjectRow(projectId){
+  getProject(projectId)
+  let project=rows('SELECT * FROM visual_builder_projects WHERE project_id=?',[projectId])[0]
+  if(!project){const now=new Date().toISOString();run('INSERT INTO visual_builder_projects(project_id,framework,updated_at) VALUES(?,?,?)',[projectId,'react',now]);project=rows('SELECT * FROM visual_builder_projects WHERE project_id=?',[projectId])[0]}
+  return project
+}
+function builderBreakpoints(row){
+  if(!row?.breakpoints_json)return phase4.normalizeBreakpoints(undefined)
+  try{return phase4.normalizeBreakpoints(JSON.parse(row.breakpoints_json))}catch{return phase4.normalizeBreakpoints(undefined)}
+}
+function builderDefinitionDto(row){
+  let components=[]
+  try{components=JSON.parse(row.tree_json)}catch{components=[]}
+  return{id:row.id,projectId:row.project_id,name:row.name,description:row.description,components,createdAt:row.created_at,updatedAt:row.updated_at}
+}
+function builderGenerationOptions(projectId,input={}){
+  const projectRow=projectId?rows('SELECT breakpoints_json FROM visual_builder_projects WHERE project_id=?',[projectId])[0]:null
+  const breakpoints=input.breakpoints!==undefined?phase4.normalizeBreakpoints(input.breakpoints):builderBreakpoints(projectRow)
+  let definitions=[]
+  if(input.definitions!==undefined){
+    if(!Array.isArray(input.definitions)||input.definitions.length>200)throw new Error('Invalid reusable component list.')
+    definitions=input.definitions.map(item=>{if(!item||!item.id)throw new Error('Invalid reusable component.');return{id:String(item.id),components:phase4.normalizeDefinitionTree(item.components)}})
+  }else if(projectId){
+    definitions=rows('SELECT * FROM visual_builder_definitions WHERE project_id=?',[projectId]).map(builderDefinitionDto)
+  }
+  return{breakpoints,definitions,navigation:input.navigation}
+}
+ipcMain.handle('builder:state:get',(_,projectId)=>{
+  const project=builderProjectRow(projectId)
+  const screens=rows('SELECT * FROM visual_builder_screens WHERE project_id=? ORDER BY position, created_at, rowid',[projectId]).map(screen=>{
+    const nodes=rows('SELECT * FROM visual_builder_components WHERE screen_id=?',[screen.id]).map(node=>{let responsive={};try{responsive=JSON.parse(node.responsive_json||'{}')}catch{responsive={}}let props={};try{props=JSON.parse(node.props_json||'{}')}catch{props={}}return{id:node.id,type:node.component_type,parentId:node.parent_id,position:node.position,props,responsive}})
+    return{id:screen.id,name:screen.name,width:screen.width,height:screen.height,background:screen.background,components:phase4.sortComponentsParentFirst(nodes)}
+  })
+  return{framework:project.framework,activeScreenId:project.active_screen_id,screens,breakpoints:builderBreakpoints(project)}
+})
+ipcMain.handle('builder:generate',(_,input)=>{
+  if(!input?.screen||!Array.isArray(input.components))throw new Error('A screen and component list are required.')
+  phase4.validateDesignTree(input.components)
+  return phase4.generateScreenCode(input.screen,input.components,input.framework,builderGenerationOptions(input.projectId,input))
+})
+ipcMain.handle('builder:generate-app',(_,input)=>{
+  if(!Array.isArray(input?.screens))throw new Error('A screen list is required.')
+  for(const screen of input.screens)phase4.validateDesignTree(screen.components||[])
+  return phase4.generateAppCode(input.screens,input.framework,builderGenerationOptions(input.projectId,input))
+})
+ipcMain.handle('builder:state:save',(_,input)=>{
+  if(!input||typeof input!=='object')throw new Error('Invalid visual builder state.')
+  getProject(input.projectId)
+  if(!['react','react-native'].includes(input.framework))throw new Error('Unsupported visual builder framework.')
+  if(!Array.isArray(input.screens)||input.screens.length>40)throw new Error('A visual design may contain up to 40 screens.')
+  const existing=rows('SELECT breakpoints_json FROM visual_builder_projects WHERE project_id=?',[input.projectId])[0]
+  const breakpoints=input.breakpoints!==undefined?phase4.normalizeBreakpoints(input.breakpoints):builderBreakpoints(existing)
+  const breakpointIds=new Set(breakpoints.map(item=>item.id))
+  const seenIds=new Set(),seenScreenIds=new Set()
+  const normalized=[]
+  for(const screen of input.screens){
+    if(!screen||typeof screen.id!=='string'||!screen.id||screen.id.length>100)throw new Error('Invalid screen id.')
+    if(seenScreenIds.has(screen.id))throw new Error('Screen ids must be unique.')
+    seenScreenIds.add(screen.id)
+    if(!Array.isArray(screen.components))throw new Error('Each screen must contain a component list.')
+    if(typeof screen.background!=='undefined'&&!/^#[0-9a-fA-F]{6}$/.test(screen.background))throw new Error('Screen background must be a six-digit hexadecimal color.')
+    phase4.validateDesignTree(screen.components)
+    const nodes=[]
+    for(const node of screen.components){
+      if(!phase4.allowedComponentTypes.has(node.type))throw new Error(`Unsupported component type: ${node.type}`)
+      if(!node.id||String(node.id).length>100)throw new Error('Invalid component id.')
+      if(seenIds.has(node.id))throw new Error('Component ids must be unique across the design.')
+      seenIds.add(node.id)
+      const props=node.props&&typeof node.props==='object'&&!Array.isArray(node.props)?node.props:{}
+      if(Buffer.byteLength(JSON.stringify(props))>12000)throw new Error('Component properties exceed the 12 KB limit.')
+      if(node.type==='component'&&!String(props.definitionId||'').trim())throw new Error('Reusable component instances need a definition.')
+      nodes.push({...node,props,position:Math.max(0,Math.trunc(Number(node.position)||0)),responsive:phase4.normalizeResponsive(node.responsive,breakpointIds)})
+    }
+    normalized.push({...screen,nodes:phase4.sortComponentsParentFirst(nodes)})
+  }
+  if(seenIds.size>500)throw new Error('A visual design may contain up to 500 components.')
+  const now=new Date().toISOString()
+  database.run('BEGIN IMMEDIATE')
+  try{
+    database.run('INSERT INTO visual_builder_projects(project_id,framework,active_screen_id,updated_at,breakpoints_json) VALUES(?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET framework=excluded.framework,active_screen_id=excluded.active_screen_id,updated_at=excluded.updated_at,breakpoints_json=excluded.breakpoints_json',[input.projectId,input.framework,input.activeScreenId||null,now,JSON.stringify(breakpoints)])
+    for(const row of rows('SELECT id FROM visual_builder_screens WHERE project_id=?',[input.projectId]))database.run('DELETE FROM visual_builder_screens WHERE id=?',[row.id])
+    for(const [screenIndex,screen] of normalized.entries()){
+      database.run('INSERT INTO visual_builder_screens(id,project_id,name,width,height,background,created_at,position) VALUES(?,?,?,?,?,?,?,?)',[screen.id,input.projectId,String(screen.name||'Screen').slice(0,80),Math.max(240,Math.min(1600,Number(screen.width)||390)),Math.max(320,Math.min(2200,Number(screen.height)||844)),screen.background||'#ffffff',now,screenIndex])
+      for(const node of screen.nodes)database.run('INSERT INTO visual_builder_components(id,screen_id,parent_id,component_type,position,props_json,responsive_json) VALUES(?,?,?,?,?,?,?)',[node.id,screen.id,node.parentId||null,node.type,node.position,JSON.stringify(node.props||{}),JSON.stringify(node.responsive||{})])
+    }
+    database.run('COMMIT');saveDb()
+  }catch(error){database.run('ROLLBACK');throw error}
+  return true
+})
+ipcMain.handle('builder:definitions:list',(_,projectId)=>{getProject(projectId);return rows('SELECT * FROM visual_builder_definitions WHERE project_id=? ORDER BY updated_at DESC, name ASC',[projectId]).map(builderDefinitionDto)})
+ipcMain.handle('builder:definition:save',(_,input)=>{
+  if(!input||typeof input!=='object')throw new Error('Invalid reusable component.')
+  getProject(input.projectId)
+  const name=String(input.name||'').trim().replace(/\s+/g,' ').slice(0,80)
+  if(!name)throw new Error('Enter a name for the reusable component.')
+  const description=String(input.description||'').trim().slice(0,300)
+  const components=phase4.normalizeDefinitionTree(input.components)
+  const tree=JSON.stringify(components)
+  if(Buffer.byteLength(tree)>200*1024)throw new Error('Reusable component definition is too large.')
+  const now=new Date().toISOString()
+  if(input.id){
+    const existing=rows('SELECT id FROM visual_builder_definitions WHERE id=? AND project_id=?',[input.id,input.projectId])[0]
+    if(!existing)throw new Error('Reusable component not found.')
+    const duplicate=rows('SELECT id FROM visual_builder_definitions WHERE project_id=? AND lower(name)=lower(?) AND id<>?',[input.projectId,name,input.id])[0]
+    if(duplicate)throw new Error('A reusable component with this name already exists.')
+    run('UPDATE visual_builder_definitions SET name=?,description=?,tree_json=?,updated_at=? WHERE id=? AND project_id=?',[name,description,tree,now,input.id,input.projectId])
+    return builderDefinitionDto(rows('SELECT * FROM visual_builder_definitions WHERE id=?',[input.id])[0])
+  }
+  const duplicate=rows('SELECT id FROM visual_builder_definitions WHERE project_id=? AND lower(name)=lower(?)',[input.projectId,name])[0]
+  if(duplicate)throw new Error('A reusable component with this name already exists.')
+  const id=randomUUID()
+  run('INSERT INTO visual_builder_definitions(id,project_id,name,description,tree_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',[id,input.projectId,name,description,tree,now,now])
+  return builderDefinitionDto(rows('SELECT * FROM visual_builder_definitions WHERE id=?',[id])[0])
+})
+ipcMain.handle('builder:definition:delete',(_,projectId,id)=>{
+  getProject(projectId)
+  const existing=rows('SELECT id FROM visual_builder_definitions WHERE id=? AND project_id=?',[id,projectId])[0]
+  if(!existing)throw new Error('Reusable component not found.')
+  run('DELETE FROM visual_builder_definitions WHERE id=? AND project_id=?',[id,projectId])
+  return true
+})
+async function listProjectAssets(projectId){
+  const project=getProject(projectId)
+  const root=await fs.realpath(project.root)
+  const skip=new Set([...protectedNames,'.nova','.next','.cache','coverage','out','.turbo','release'])
+  const assets=[]
+  let visited=0
+  async function walk(dir,relative,depth){
+    if(depth>8||assets.length>=200||visited>=10000)return
+    let entries
+    try{entries=await fs.readdir(dir,{withFileTypes:true})}catch{return}
+    entries.sort((a,b)=>a.name.localeCompare(b.name))
+    for(const entry of entries){
+      if(assets.length>=200||visited>=10000)break
+      visited++
+      if(entry.isSymbolicLink())continue
+      if(entry.isDirectory()){if(skip.has(entry.name)||entry.name.startsWith('.'))continue;await walk(path.join(dir,entry.name),relative?`${relative}/${entry.name}`:entry.name,depth+1);continue}
+      if(!entry.isFile()||!phase4.isImageAssetPath(entry.name))continue
+      let size=0
+      try{size=(await fs.stat(path.join(dir,entry.name))).size}catch{continue}
+      assets.push({path:relative?`${relative}/${entry.name}`:entry.name,name:entry.name,size,mime:phase4.assetMimeType(entry.name)})
+    }
+  }
+  await walk(root,'',0)
+  return assets.sort((a,b)=>a.path.localeCompare(b.path))
+}
+ipcMain.handle('builder:assets:list',async(_,projectId)=>listProjectAssets(projectId))
+ipcMain.handle('builder:asset:preview',async(_,input)=>{
+  if(!input||!phase4.isImageAssetPath(input.path))throw new Error('Only image files can be previewed.')
+  const target=await projectPath(input.projectId,input.path)
+  const stat=await fs.lstat(target)
+  if(!stat.isFile()||stat.isSymbolicLink())throw new Error('Asset preview requires a regular project file.')
+  if(stat.size>phase4.MAX_ASSET_PREVIEW_BYTES)throw new Error('Image preview is limited to 2 MB.')
+  const data=await fs.readFile(target)
+  return `data:${phase4.assetMimeType(input.path)};base64,${data.toString('base64')}`
+})
+ipcMain.handle('builder:asset:import',async(_,projectId)=>{
+  getProject(projectId)
+  const picked=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'Images',extensions:['png','jpg','jpeg','gif','webp','svg','ico','bmp']}]})
+  if(picked.canceled||!picked.filePaths[0])return null
+  const source=picked.filePaths[0]
+  if(!phase4.isImageAssetPath(source))throw new Error('Choose an image file (PNG, JPG, GIF, WebP, SVG, ICO, or BMP).')
+  const stat=await fs.lstat(source)
+  if(!stat.isFile())throw new Error('Choose a regular image file.')
+  if(stat.size>phase4.MAX_ASSET_IMPORT_BYTES)throw new Error('Images up to 5 MB can be imported.')
+  const assetDir=await projectPath(projectId,'assets')
+  await fs.mkdir(assetDir,{recursive:true})
+  const existing=await fs.readdir(assetDir).catch(()=>[])
+  const filename=phase4.uniqueAssetName(existing,source)
+  const relative=`assets/${filename}`
+  const target=await projectPath(projectId,relative)
+  const approval=await dialog.showMessageBox({type:'question',buttons:['Cancel','Copy into project'],defaultId:0,cancelId:0,title:'Import image asset',message:`Copy ${path.basename(source)} into the project?`,detail:`It will be copied to ${relative} (${stat.size} bytes).`})
+  if(approval.response!==1)return null
+  await fs.copyFile(source,target,require('node:fs').constants.COPYFILE_EXCL)
+  run('INSERT INTO ai_execution_logs(id,project_id,action_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),projectId,'builder_asset_import',relative,new Date().toISOString()])
+  return{path:relative,name:filename,size:stat.size,mime:phase4.assetMimeType(relative)}
+})
 ipcMain.handle('builder:export',async(_,input)=>{const project=getProject(input.projectId),target=await projectPath(input.projectId,input.path);if(typeof input.content!=='string'||Buffer.byteLength(input.content)>2*1024*1024)throw new Error('Generated source exceeds the 2 MB file limit.');const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Write generated source'],defaultId:0,cancelId:0,title:'Approve generated UI source',message:`Write editable source to ${input.path}?`,detail:'The project file will be backed up before it is replaced.'});if(approval.response!==1)return false;await fs.mkdir(path.dirname(target),{recursive:true});await createBackup(project,target);const temporary=`${target}.nova-${randomUUID()}.tmp`;await fs.writeFile(temporary,input.content,{encoding:'utf8',flag:'wx'});await fs.rename(temporary,target);run('INSERT INTO ai_execution_logs(id,project_id,action_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),project.id,'approved_visual_source_export',input.path,new Date().toISOString()]);return true})
 
 function hardwarePermissions(){return Object.fromEntries(dbRows('SELECT metric,enabled FROM hardware_permission_settings').map(row=>[row.metric,Boolean(row.enabled)]))}

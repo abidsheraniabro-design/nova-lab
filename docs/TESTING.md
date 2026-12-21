@@ -1,5 +1,12 @@
 # Phase 4 verification report
 
+## v0.3.0 Visual Builder 2.0 verification
+
+- Host (Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0): `pnpm build` passed (`tsc -b && vite build`), `pnpm lint` passed with no warnings, and `pnpm test` passed 100 tests with 1 platform-specific host-shell integration test skipped (15 test files passed, 1 skipped; 101 total tests). `node --check` passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/database.cjs`, `electron/phase4-services.cjs`, and `electron/builder-services.cjs`.
+- New tests cover breakpoints/responsive normalization and default restoration, reusable definition validation/expansion/missing placeholders/nesting caps, React and React Native navigation + media query/viewport-spread codegen with transpile diagnostics, parent-first persistence ordering, image asset helpers and MIME/filename sanitization, save-queue debounce/flush/serialization/error/cancel behavior, responsive/clone design-state transitions, and migration 8 defaults/cascade.
+- Windows x64 GitHub Actions branch/tag verification: pending push (run IDs, package smoke test, checksums, and downloaded-asset verification will be recorded here and in [RELEASE_REPORT.md](RELEASE_REPORT.md)).
+- Not verified in this environment: Electron GUI click-through of the new builder UI, real Windows 11 upgrade from v0.2.1 user data, live provider accounts, and local React Native/Expo or Android runtime execution of generated code.
+
 ## v0.2.1 Isolated agent workspaces verification
 
 - `pnpm build` — passed.

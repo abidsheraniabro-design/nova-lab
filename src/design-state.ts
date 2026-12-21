@@ -4,12 +4,18 @@ export type DesignNode = NovaBuilderNode
 export type DesignAction =
   | { type: 'add'; component: DesignNode; parentId?: string | null }
   | { type: 'update'; id: string; props: Record<string, unknown> }
+  | { type: 'responsive'; id: string; breakpointId: string; override: NovaBuilderResponsive | null }
   | { type: 'delete'; id: string }
   | { type: 'move'; id: string; parentId: string | null; position: number }
   | { type: 'duplicate'; id: string; newId: () => string }
   | { type: 'replace'; state: DesignScreen }
 
 const containers = new Set(['container', 'card', 'list', 'navbar', 'tabs', 'dialog', 'form', 'scroll'])
+
+function cloneResponsive(responsive?: Record<string, NovaBuilderResponsive>): Record<string, NovaBuilderResponsive> | undefined {
+  if (!responsive) return undefined
+  return Object.fromEntries(Object.entries(responsive).map(([key, value]) => [key, { ...value }]))
+}
 
 function reindex(nodes: DesignNode[]): DesignNode[] {
   const normalized = nodes.map(node => ({ ...node, props: { ...node.props } }))
@@ -29,9 +35,16 @@ export function reduceDesign(state: DesignScreen, action: DesignAction): DesignS
     const parentId = action.parentId || null
     const parent = parentId ? nodes.find(node => node.id === parentId) : undefined
     if (parentId && (!parent || !containers.has(parent.type))) return state
-    return { ...state, components: reindex([...nodes, { ...action.component, parentId, props: { ...action.component.props } }]) }
+    return { ...state, components: reindex([...nodes, { ...action.component, parentId, props: { ...action.component.props }, responsive: cloneResponsive(action.component.responsive) }]) }
   }
   if (action.type === 'update') return { ...state, components: nodes.map(node => node.id === action.id ? { ...node, props: { ...node.props, ...action.props } } : node) }
+  if (action.type === 'responsive') return { ...state, components: nodes.map(node => {
+    if (node.id !== action.id) return node
+    const responsive = { ...(node.responsive || {}) }
+    if (!action.override || Object.keys(action.override).length === 0) delete responsive[action.breakpointId]
+    else responsive[action.breakpointId] = { ...action.override }
+    return { ...node, responsive }
+  }) }
   if (action.type === 'delete') {
     const removed = new Set([action.id])
     for (let changed = true; changed;) {
@@ -67,6 +80,7 @@ export function reduceDesign(state: DesignScreen, action: DesignAction): DesignS
     id: idMap.get(node.id)!,
     parentId: node.id === root.id ? root.parentId : idMap.get(node.parentId!)!,
     props: { ...node.props },
+    responsive: cloneResponsive(node.responsive),
     position: node.id === root.id ? nodes.filter(item => item.parentId === root.parentId).length : node.position,
   }))
   return { ...state, components: [...nodes, ...clones] }

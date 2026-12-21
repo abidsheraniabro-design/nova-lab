@@ -38,4 +38,34 @@ describe('visual builder tree operations', () => {
     expect(moved?.parentId).toBe('group')
     expect(moved?.position).toBe(0)
   })
+
+  it('adds, updates, and clears per-breakpoint responsive overrides', () => {
+    const original = screen()
+    const added = reduceDesign(original, { type: 'responsive', id: 'outside', breakpointId: 'mobile', override: { width: 200, hidden: true } })
+    expect(added.components.find(node => node.id === 'outside')?.responsive).toEqual({ mobile: { width: 200, hidden: true } })
+    const updated = reduceDesign(added, { type: 'responsive', id: 'outside', breakpointId: 'tablet', override: { height: 64 } })
+    expect(updated.components.find(node => node.id === 'outside')?.responsive).toEqual({
+      mobile: { width: 200, hidden: true }, tablet: { height: 64 },
+    })
+    const cleared = reduceDesign(updated, { type: 'responsive', id: 'outside', breakpointId: 'mobile', override: null })
+    expect(cleared.components.find(node => node.id === 'outside')?.responsive).toEqual({ tablet: { height: 64 } })
+    expect(cleared.components.find(node => node.id === 'group')?.responsive).toBeUndefined()
+  })
+
+  it('clones responsive overrides on add and duplicate so edits stay independent', () => {
+    const source: NovaBuilderScreen = {
+      id: 'screen', name: 'Home', width: 390, height: 844, components: [
+        { id: 'group', type: 'container', parentId: null, position: 0, props: {}, responsive: { mobile: { width: 300 } } },
+        { id: 'child', type: 'text', parentId: 'group', position: 0, props: { text: 'Hi' }, responsive: { tablet: { hidden: true } } },
+      ],
+    }
+    let index = 0
+    const duplicated = reduceDesign(source, { type: 'duplicate', id: 'group', newId: () => `copy-${++index}` })
+    expect(duplicated.components.find(node => node.id === 'copy-1')?.responsive).toEqual({ mobile: { width: 300 } })
+    expect(duplicated.components.find(node => node.id === 'copy-2')?.responsive).toEqual({ tablet: { hidden: true } })
+    expect(duplicated.components.find(node => node.id === 'copy-1')?.responsive).not.toBe(source.components[0].responsive)
+    const added = reduceDesign(source, { type: 'add', component: { id: 'fresh', type: 'component', parentId: null, position: 0, props: { definitionId: 'd' }, responsive: { mobile: { width: 100 } } } })
+    expect(added.components.find(node => node.id === 'fresh')?.responsive).toEqual({ mobile: { width: 100 } })
+    expect(added.components.find(node => node.id === 'fresh')?.props.definitionId).toBe('d')
+  })
 })
