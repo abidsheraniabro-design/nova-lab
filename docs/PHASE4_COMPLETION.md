@@ -13,12 +13,12 @@ Status snapshot for the final integration branch. This is a verification checkli
 
 ## Incomplete or requiring actual Windows/runtime verification
 
-- [x] Windows x64 Actions passed build, lint, 28 tests, NSIS install/start/uninstall smoke and SHA256 generation.
-- [x] Tag `v0.1.0` published setup/portable EXEs and the SHA256 file; CI downloaded them and verified hashes.
+- [x] Windows x64 Actions passed build, lint, 32 tests, NSIS install/start/uninstall smoke and SHA256 generation.
+- [x] Tag `v0.1.1` published updated setup/portable EXEs and the SHA256 file; CI downloaded them and verified hashes.
 - [x] Public URLs, exact sizes, checksums, workflow runs and source commit are in [RELEASE_REPORT.md](RELEASE_REPORT.md).
 - [ ] Interactive visual inspection of all screens on a physical Windows 11 laptop was not performed.
 - [ ] User-data preservation through an application upgrade was not tested.
-- [ ] Persistent multi-tab terminals, shell session recovery and secure per-session environment variables are not implemented.
+- [x] Project-scoped persistent shell sessions, multiple tabs, streamed output, per-command approvals and interrupt status on restart are implemented. A restarted process cannot be restored; resume starts a new shell. Secure secret environment variables and PTY/TUI support remain unavailable.
 - [ ] Android SDK Manager, signing configuration UI, EAS auth/build flows, APK signature verification and native Expo preview are not implemented.
 - [ ] Full multi-screen Prompt-to-App generation, backend/database/test generation and dependency install orchestration are not implemented.
 - [ ] Visual builder nested grouping, robust drag-resize, reusable component library and navigation runtime are incomplete.

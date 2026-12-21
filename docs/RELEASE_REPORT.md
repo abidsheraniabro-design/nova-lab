@@ -1,35 +1,32 @@
 # Release report
 
-## Verified release
+## Current verified release
 
-- Release: [NOVA LAB — Windows x64 Initial Release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.1.0)
-- Tag: `v0.1.0`
-- Source commit at the tag: `de3c2ef8f10c59979f4bbf4e08c1d43d5e42ef7e`
-- Successful Windows x64 workflow: [run 50756794880](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50756794880)
-- Successful branch packaging run: [run 50755606762](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50755606762)
+- Release: [NOVA LAB v0.1.1 — Windows x64 Release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.1.1)
+- Tag: `v0.1.1`
+- Source commit: `702942705906d336d7ef17a319e3179ec8f37450`
+- Source branch: `final-windows-release`
+- Successful Windows x64 release workflow: [run 50764723507](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50764723507)
+- Successful Windows x64 branch workflow: [run 50764722671](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50764722671)
 
 ### Release assets
 
 | Asset | Download | Exact size | SHA256 |
 | --- | --- | ---: | --- |
-| Setup | [NOVA-LAB-Setup.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.0/NOVA-LAB-Setup.exe) | 149,132,458 bytes (142.2 MiB) | `bad128731bb4c47efc44ed4c8bb4fca61ee860aed0e70358344a4e1d9f83bc83` |
-| Portable | [NOVA-LAB-Portable.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.0/NOVA-LAB-Portable.exe) | 126,524,456 bytes (120.6 MiB) | `fc519496e44e0174dc3e23c927f55f70ea918c3eedc79afeac5fc168cb01e6da` |
-| Checksums | [SHA256SUMS.txt](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.0/SHA256SUMS.txt) | 175 bytes | `114795e929cf6ef79ffbe4d204651b3dedbf710d6a4c4598fb89cff9e7af44e8` |
+| Setup | [NOVA-LAB-Setup.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.1/NOVA-LAB-Setup.exe) | 149,135,788 bytes | `3c85d63d99df6fa2993916fc9a64b7e58e74f5220bb6cf14fee626ad141d381d` |
+| Portable | [NOVA-LAB-Portable.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.1/NOVA-LAB-Portable.exe) | 126,529,065 bytes | `49fe82d27efd090deefd5ae37aa0958803e3bb0121fcedd517243e1c0dd4d608` |
+| Checksums | [SHA256SUMS.txt](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.1/SHA256SUMS.txt) | 175 bytes | `da5c2c6f34a21d3ddae7020fa508c65733b0eaaec522b82fbc7cb81921a81f86` |
 
-The tagged Windows run created the Release, downloaded all three published assets back from GitHub, compared both executable hashes to `SHA256SUMS.txt`, and passed. The checksum file was also downloaded directly from the public Release endpoint and matched GitHub release-asset metadata.
+GitHub's release metadata reports these exact asset sizes and digests. The tag workflow downloaded the published assets and checked both executable hashes against the checksum file before passing.
 
 ## Verification results
 
 - Locked `pnpm install --frozen-lockfile`: passed on Windows runner.
-- Electron entry-point syntax check: passed.
+- Electron main/preload/service syntax validation: passed.
 - `pnpm build`: passed on Windows runner.
 - `pnpm lint`: passed on Windows runner.
-- `pnpm test`: 28 tests passed across 7 files on Windows runner.
-- NSIS smoke test: install to a temporary path, executable/uninstaller presence, 12-second app process lifetime, and uninstall all passed.
-- Artifact existence, nonzero size, SHA256 generation, public upload, download and checksum comparison: passed.
+- `pnpm test`: 32 tests passed on Windows, including consecutive persistent PowerShell commands retaining global shell state.
+- NSIS smoke test: install to temporary path, executable/uninstaller presence, application process lifetime, and uninstall all passed.
+- Artifact existence, SHA256 generation, public upload, download, and checksum comparison: passed.
 
-The smoke test does not interactively inspect every screen or verify user-data preservation through an upgrade. It proves the package can install, start the app process and uninstall in the runner environment.
-
-## Windows confidence boundary
-
-The full product acceptance list remains incomplete; see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md). A genuine downloadable Windows installer is available even though broader product features need more development.
+The smoke test does not inspect every UI screen or test a real user-data upgrade. Product scope still has substantial incomplete requirements; see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md). This is a real, downloadable Windows installer release, not a claim that the full master prompt has been completed.

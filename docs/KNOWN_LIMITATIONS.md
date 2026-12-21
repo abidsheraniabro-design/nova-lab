@@ -12,6 +12,6 @@ NOVA LAB is an early-stage development workspace and does not meet the entire fi
 - Hardware metrics include OS CPU/RAM/disk and NVIDIA telemetry where `nvidia-smi` works. Other GPU vendors, generic temperature, fans and transparent overlay behavior are not implemented.
 - No complete first-launch setup wizard exists. The initial route now opens AI Team, with local project creation and provider configuration available.
 - GitHub source management and UI actions (clone/push/PR/merge) are not implemented as a full in-app workflow. The final release workflow uses GitHub Actions and a repository-scoped `GITHUB_TOKEN`.
-- Windows packaging and runtime cannot be asserted until the new genuine Windows runner completes. A CI smoke check is not equivalent to testing all flows on a user's Windows 11 laptop.
+- Windows packaging, persistent PowerShell command execution, and basic NSIS install/start/uninstall have passed on a genuine Windows x64 GitHub Actions runner. Screen-by-screen GUI interaction on a physical Windows 11 laptop and upgrade-preservation testing remain unverified.
 - Native final iOS builds require Apple's macOS/Xcode toolchain. EAS cloud services require an Expo account and may incur charges.
 - No installer, SDK, model or hosting cost is asserted as free. Provider billing and cloud build terms remain with the provider.
