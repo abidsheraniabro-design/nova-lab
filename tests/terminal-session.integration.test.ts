@@ -17,7 +17,7 @@ describe.skipIf(!supported)('persistent host shell integration',()=>{
   const execute=(command:string,token:string)=>new Promise<{exitCode:number;output:string}>((resolve,reject)=>{
    const frame=terminalCommandFrame(profile,command,'integration',token)
    let interval:ReturnType<typeof setInterval>
-   const timer=setTimeout(()=>{clearInterval(interval);reject(new Error(`Shell did not finish ${command}`))},12000)
+   const timer=setTimeout(()=>{clearInterval(interval);reject(new Error(`Shell did not finish ${command}; output: ${output.slice(-2000)}`))},12000)
    const check=()=>{const parsed=parseTerminalExit(output,frame.marker);if(parsed){clearTimeout(timer);output=parsed.output;resolve(parsed)}}
    interval=setInterval(check,20)
    child?.once('close',()=>{clearInterval(interval);clearTimeout(timer);reject(new Error('Shell closed during integration test.'))})
