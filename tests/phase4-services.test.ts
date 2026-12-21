@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest'
 import ts from 'typescript'
-import {commandRequiresApproval,createHardwareSampler,designReducer,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseTerminalExit,parseWslList,parseWslOnline,redactTerminalLog,terminalCommandFrame,terminalSessionSpec,validateDesignTree} from '../electron/phase4-services.cjs'
+import {commandRequiresApproval,createHardwareSampler,designReducer,generateAppCode,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseTerminalExit,parseWslList,parseWslOnline,redactTerminalLog,terminalCommandFrame,terminalSessionSpec,validateDesignTree} from '../electron/phase4-services.cjs'
 
 describe('Phase 4 platform adapters',()=>{
  it('parses actual WSL distribution rows, online names, and default marker',()=>{
@@ -81,4 +81,5 @@ describe('Visual Builder model',()=>{
   expect(ts.transpileModule(native,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).diagnostics).toEqual([])
  })
  it('generates nested group children and spacing as editable framework source',()=>{const code=generateScreenCode({name:'Nested'},[{id:'group',type:'container',parentId:null,position:0,props:{padding:12,gap:6}},{id:'child',type:'text',parentId:'group',position:0,props:{text:'Inside',margin:4,width:160}}],'react');expect(code).toContain('<div');expect(code).toContain('<p');expect(code.indexOf('<p')).toBeGreaterThan(code.indexOf('<div'));expect(code).toContain('gap: 6');expect(code).toContain('margin: 4');expect(code).toContain('width: 160')})
+ it('generates navigable multi-screen React and React Native app source',()=>{const screens=[{name:'Home',background:'#fff',components:[{id:'home',type:'text',parentId:null,position:0,props:{text:'Welcome'}},{id:'hero',type:'image',parentId:null,position:1,props:{label:'Hero'}}]},{name:'Profile',components:[{id:'profile',type:'button',parentId:null,position:0,props:{label:'Save'}},{id:'field',type:'input',parentId:null,position:1,props:{placeholder:'Name'}}]}];for(const framework of ['react','react-native']){const code=generateAppCode(screens,framework);expect(code).toContain('useState(0)');expect(code).toContain('setActive(1)');expect(code).toContain('function NovaScreenHome()');expect(code).toContain('function NovaScreenProfile()');if(framework==='react-native'){expect(code).toContain('ScrollView');expect(code).toContain('TextInput');expect(code).toContain('Image')}expect(ts.transpileModule(code,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).diagnostics).toEqual([])}})
 })
