@@ -93,7 +93,7 @@ jobs:
             release/NOVA-LAB-Setup.exe `
             release/NOVA-LAB-Portable.exe `
             release/SHA256SUMS.txt `
-            --title 'NOVA LAB — Windows x64 Initial Release' `
+            --title "NOVA LAB $tag — Windows x64 Release" `
             --notes-file docs/RELEASE_NOTES.md
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation or asset upload failed.' }
           $download = Join-Path $env:RUNNER_TEMP 'nova-lab-release-download'

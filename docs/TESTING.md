@@ -10,6 +10,7 @@ Environment: Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0.
 - `pnpm lint` — Oxlint completed with no warnings or errors.
 - `pnpm test` — 31 tests passed and 1 platform-specific host-shell integration test was skipped on Android. Coverage includes Phase 2 persistence and in-place migrations; provider adapter requests/statuses; context exclusions; encrypted credential refusal; task queuing; WSL/ADB parsers; elevated/destructive command classification; terminal credential redaction; NVIDIA output parsing; unavailable telemetry; CPU delta readings; disabled hardware permissions; APK ZIP header validation; and component reducer/code generation. Linux CI exercises consecutive framed Bash commands; the Windows release workflow exercises the PowerShell host-shell integration test.
 - Tests require no paid API credentials and do not make external requests.
+- Windows x64 GitHub Actions run `50763525245` — 32 tests passed, including real persistent PowerShell state across two framed commands. The workflow packaged NSIS and portable EXEs, ran its installer/app launch/uninstaller smoke test, generated checksums, and uploaded artifacts.
 
 ## Not run
 
