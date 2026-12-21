@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 — Manager AI team
+
+- Adds 20 seeded manager agent profiles: the four original roles plus sixteen Manager AI workers, each with a configurable capacity from 1 to 5 work items per run.
+- Adds a **Manager Team** workspace with a team-leader selector. The selected leader divides the request into work items; the remaining enabled, connected agents act as workers.
+- Runs a real leader planning request with worker ids, roles, and capacity limits. Work items over a worker's capacity are redistributed or dropped with a warning, and a run plans at most 20 items. Work items execute one at a time through the existing serialized task queue.
+- Adds persisted team runs and per-item results (`ai_team_runs`, `ai_team_items`, migration 6). Results wait for **Approve** or **Reject** by default; auto-approval happens only when the user ticks **Auto-approve completed results** before delegating.
+- Adds run history, live status updates, stop-run cancellation, provider/config warnings, and tests for capacity planning, roster integrity, approval defaults, and persistence.
+
 ## 0.1.5 — first-launch setup
 
 - Adds a persistent first-launch welcome flow, opened before the AI workspace on new profiles.

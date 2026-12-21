@@ -2,7 +2,8 @@
 
 NOVA LAB is an early-stage development workspace and does not meet the entire final master prompt yet.
 
-- AI collaboration is sequential in one conversation. The local heuristic team-leader recommendation and user selection are implemented, but there is no per-agent worktree/branch isolation, automatic code integration, or conflict-aware merge flow.
+- Manager AI team delegations use 20 seeded manager profiles with configurable per-worker capacity (1–5 items) and execute work items sequentially. Team results are text for review only: they are not written to project files, applied to a Git worktree, merged, or run on devices.
+- AI collaboration is sequential in one conversation. The local heuristic team-leader recommendation and user selection are implemented, and the Manager Team tab adds capacity-based work delegation with per-result approval. There is no per-agent worktree/branch isolation, parallel execution, automatic code integration, or conflict-aware merge flow.
 - Prompt-to-App can save multiple AI-generated screens and generate a navigable React/React Native app source file for review. Backend/API/database scaffolding, tests, dependency installation, and screenshot-to-code remain incomplete.
 - Visual Builder supports nested container groups via drag and drop, recursive layer display and deletion, subtree duplication, pointer resizing, and generated spacing/dimension styles. Reusable component definitions, navigation routing between screens, responsive breakpoint rules, and Windows GUI interaction testing remain incomplete.
 - Preview runs an existing web dev script. It does not manage Expo Go, React Native native preview or EAS builds.

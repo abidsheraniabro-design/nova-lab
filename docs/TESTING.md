@@ -1,5 +1,15 @@
 # Phase 4 verification report
 
+## v0.2.0 Manager AI team verification
+
+- `pnpm build` — passed.
+- `pnpm lint` — passed with no warnings.
+- `pnpm test` — 11 test files passed and 1 platform-specific host-shell integration test skipped on Android; 62 tests passed and 1 skipped. New tests cover the 20-profile roster, capacity clamping, capacity-aware assignment and overflow, plan validation, approval defaults, explicit auto-approval, reject/approve transitions, and migration 6 persistence/cascade.
+- `node --check` — passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/database.cjs`, `electron/team-workflow.cjs`, and `electron/agent-roster.cjs`.
+- Real provider credentials were not available; provider calls remain covered by mocked adapter tests. Electron GUI click-through on Windows and the real manager-team flow with live provider accounts still require user-side verification.
+
+## Phase 4 baseline verification
+
 Date: 2026-12-21
 
 Environment: Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0.

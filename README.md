@@ -2,7 +2,7 @@
 
 **New Generation Developers — Build Apps. Fix Bugs. Ship Anywhere.**
 
-NOVA LAB is an early-stage, local-first desktop development workspace. Phase 3 adds an AI workspace, provider adapters, serialized agent tasks, opt-in project context, local Ollama controls, CLI integrations, and approval-gated AI file proposals while preserving Phases 1 and 2.
+NOVA LAB is an early-stage, local-first desktop development workspace. It includes project management, a Monaco code studio, a serialized AI engine, a visual app builder, Linux/WSL tooling, Android build helpers, and a 20-agent Manager AI team with reviewed results.
 
 ## Phase 2 features
 
@@ -41,6 +41,16 @@ See [provider setup](docs/AI_PROVIDERS.md), [Ollama setup](docs/OLLAMA_SETUP.md)
 - Environment detection queries local executables. On Windows, a small WinGet catalog supports install/update/uninstall with native approval. WinGet is responsible for repository manifests and signatures. NOVA LAB does not report exact download/install sizes because the current query does not return trustworthy exact sizes.
 
 Phase 4 support limits and platform testing are documented in [Phase 4 report](docs/PHASE_4_REPORT.md).
+
+## Phase 5 Manager AI team
+
+- Ships 20 seeded manager agent profiles: the four original roles plus sixteen Manager AI workers. Open **AI Team → Manager Team**.
+- Select one connected manager as team leader from the dropdown. Every other enabled, connected manager is a worker; each worker has a capacity of 1–5 work items per run.
+- Delegating sends one planning request to the selected leader with the request, worker roles, and capacities. The leader returns structured work items; items are validated, capped at 20 per run, redistributed when a worker's capacity is exceeded, and executed one at a time through the serialized queue.
+- Completed results wait for **Approve** or **Reject** by default. **Auto-approve completed results** is off by default and must be ticked before delegating to approve completed items automatically; an auto-approved result can still be rejected afterwards.
+- Team runs, work items, outputs, and decisions persist in SQLite (migration 6). Includes run history, live status, cancellation, and provider/config warnings.
+
+See [manager team guide](docs/MANAGER_TEAM.md) and [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## Windows release workflow
 

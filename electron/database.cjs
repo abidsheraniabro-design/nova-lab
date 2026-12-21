@@ -50,6 +50,13 @@ const MIGRATION_4 = [
 const MIGRATION_5 = [
   'ALTER TABLE visual_builder_screens ADD COLUMN background TEXT NOT NULL DEFAULT "#ffffff"',
 ]
+const MIGRATION_6 = [
+  'ALTER TABLE ai_agent_profiles ADD COLUMN capacity INTEGER NOT NULL DEFAULT 1',
+  'CREATE TABLE IF NOT EXISTS ai_team_runs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, leader_agent_id TEXT NOT NULL, request TEXT NOT NULL, summary TEXT NOT NULL DEFAULT "", auto_approve INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, error TEXT NOT NULL DEFAULT "", worker_count INTEGER NOT NULL DEFAULT 0, total_capacity INTEGER NOT NULL DEFAULT 0, planned_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, completed_at TEXT, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE TABLE IF NOT EXISTS ai_team_items (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, position INTEGER NOT NULL, worker_agent_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL DEFAULT "queued", approval_state TEXT NOT NULL DEFAULT "pending", auto_approved INTEGER NOT NULL DEFAULT 0, output TEXT NOT NULL DEFAULT "", error TEXT NOT NULL DEFAULT "", started_at TEXT, completed_at TEXT, decided_at TEXT, FOREIGN KEY(run_id) REFERENCES ai_team_runs(id) ON DELETE CASCADE)',
+  'CREATE INDEX IF NOT EXISTS idx_ai_team_runs_project_created ON ai_team_runs(project_id,created_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_ai_team_items_run_position ON ai_team_items(run_id,position)',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -61,5 +68,6 @@ function initializeSchema(database) {
   apply(3,MIGRATION_3)
   apply(4,MIGRATION_4)
   apply(5,MIGRATION_5)
+  apply(6,MIGRATION_6)
 }
 module.exports={initializeSchema}

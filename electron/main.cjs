@@ -11,6 +11,8 @@ const { isInside, safeProjectName } = require('./path-safety.cjs')
 const { createAIEngine } = require('./ai-engine.cjs')
 const { selectContext } = require('./project-context.cjs')
 const { TaskQueue } = require('./task-queue.cjs')
+const { TEAM_ROSTER } = require('./agent-roster.cjs')
+const teamWorkflow = require('./team-workflow.cjs')
 const { checkCli, runCli } = require('./cli-adapters.cjs')
 const { createCredentialStore } = require('./credential-store.cjs')
 const phase4=require('./phase4-services.cjs')
@@ -95,8 +97,10 @@ async function initializeDatabase() {
   database = new SQL.Database(existsSync(databasePath) ? new Uint8Array(await fs.readFile(databasePath)) : undefined)
   initializeSchema(database)
   database.run("UPDATE terminal_sessions SET status='interrupted',last_used_at=? WHERE status='running'",[new Date().toISOString()])
-  const agents=[['antigravity','Google Antigravity','Architecture, planning, and multi-step development.'],['claude','Claude','UI, frontend, refactoring, and code quality.'],['deepseek','DeepSeek','Code generation, debugging, and optimization.'],['chatgpt','ChatGPT','Project planning, review, testing, and security.']]
-  for(const [id,name,role] of agents)database.run('INSERT OR IGNORE INTO ai_agent_profiles(id,name,role) VALUES(?,?,?)',[id,name,role])
+  for(const [id,name,role] of TEAM_ROSTER)database.run('INSERT OR IGNORE INTO ai_agent_profiles(id,name,role,capacity) VALUES(?,?,?,1)',[id,name,role])
+  const interruptedAt=new Date().toISOString()
+  database.run('UPDATE ai_team_items SET status=\'cancelled\',error=CASE WHEN status IN (\'queued\',\'running\') THEN \'Interrupted when NOVA LAB closed.\' ELSE error END,completed_at=COALESCE(completed_at,?) WHERE status IN (\'queued\',\'running\')',[interruptedAt])
+  database.run('UPDATE ai_team_runs SET status=\'cancelled\',error=CASE WHEN status IN (\'queued\',\'planning\',\'running\') THEN \'Interrupted when NOVA LAB closed.\' ELSE error END,completed_at=COALESCE(completed_at,?) WHERE status IN (\'queued\',\'planning\',\'running\')',[interruptedAt])
   saveDb()
   taskQueue=new TaskQueue({concurrency:1,onState:(id,status)=>{if(database){if(status==='running')run('UPDATE ai_tasks SET status=?,started_at=COALESCE(started_at,?) WHERE id=?',[status,new Date().toISOString(),id]);else run('UPDATE ai_tasks SET status=? WHERE id=?',[status,id])}for(const window of BrowserWindow.getAllWindows())window.webContents.send('ai:task-state',{id,status})}})
   syncBackgroundHardware()
@@ -188,6 +192,8 @@ function dbRows(query,params=[]){return rows(query,params)}
 function aiProviderRow(row){return{id:row.id,providerType:row.provider_type,name:row.name,endpoint:row.endpoint,model:row.model,enabled:Boolean(row.enabled),priority:row.priority,timeoutMs:row.timeout_ms,retryLimit:row.retry_limit,status:row.status,statusMessage:row.status_message,credentialPresent:Boolean(row.credential_enc),lastTestedAt:row.last_tested_at}}
 function getAiProvider(id){const row=dbRows('SELECT * FROM ai_providers WHERE id=?',[id])[0];if(!row)throw new Error('AI provider not found.');return row}
 function getAgent(id){const row=dbRows('SELECT * FROM ai_agent_profiles WHERE id=?',[id])[0];if(!row)throw new Error('AI agent not found.');return row}
+function aiAgentRow(row){return{id:row.id,name:row.name,role:row.role,providerId:row.provider_id,providerName:row.provider_name||null,providerType:row.provider_type||null,providerStatus:row.provider_status||'not_connected',providerMessage:row.provider_message||'No provider selected.',model:row.model||'',enabled:Boolean(row.enabled),instructions:row.instructions||'',maxContextChars:row.max_context_chars,capacity:teamWorkflow.clampCapacity(row.capacity)}}
+function listAiAgents(){return dbRows('SELECT a.*,p.name AS provider_name,p.provider_type,p.status AS provider_status,p.status_message AS provider_message FROM ai_agent_profiles a LEFT JOIN ai_providers p ON a.provider_id=p.id ORDER BY a.id').map(aiAgentRow)}
 async function encryptedCredential(value){return credentialStore.encrypt(value)}
 async function decryptedCredential(row){return row.credential_enc?credentialStore.decrypt(row.credential_enc):''}
 function insertEvent(taskId,type,detail=''){run('INSERT INTO ai_task_events(id,task_id,event_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),taskId,type,String(detail).slice(0,2000),new Date().toISOString()])}
@@ -202,14 +208,139 @@ ipcMain.handle('ai:providers:list',()=>dbRows('SELECT * FROM ai_providers ORDER 
 ipcMain.handle('ai:provider:save',async(_,input)=>{const now=new Date().toISOString(),id=input.id||randomUUID(),providerType=String(input.providerType||'');if(!['openai','anthropic','deepseek','google','ollama','compatible','antigravity','opencode'].includes(providerType))throw new Error('Unsupported provider type.');const existing=dbRows('SELECT * FROM ai_providers WHERE id=?',[id])[0];const endpoint=String(input.endpoint||'').trim(),model=String(input.model||'').trim(),name=String(input.name||providerType).trim().slice(0,80);if(!name||name.length>80)throw new Error('Enter a provider name.');if(endpoint&&providerType!=='antigravity'&&providerType!=='opencode')require('./ai-engine.cjs').normalizeBase(endpoint);let credential=existing?.credential_enc||null;if(input.apiKey?.trim())credential=await encryptedCredential(input.apiKey.trim());if(input.clearCredential)credential=null;const status=providerType==='ollama'||providerType==='antigravity'||providerType==='opencode'?'not_connected':credential?'not_connected':'authentication_required';run('INSERT INTO ai_providers(id,provider_type,name,endpoint,model,enabled,priority,timeout_ms,retry_limit,status,status_message,credential_enc,last_tested_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET provider_type=excluded.provider_type,name=excluded.name,endpoint=excluded.endpoint,model=excluded.model,enabled=excluded.enabled,priority=excluded.priority,timeout_ms=excluded.timeout_ms,retry_limit=excluded.retry_limit,status=excluded.status,status_message=excluded.status_message,credential_enc=excluded.credential_enc,updated_at=excluded.updated_at',[id,providerType,name,endpoint,model,input.enabled===false?0:1,Number(input.priority)||100,Math.max(5000,Math.min(600000,Number(input.timeoutMs)||120000)),Math.max(0,Math.min(5,Number(input.retryLimit)||0)),status,'Connection needs testing.',credential,existing?.last_tested_at||null,existing?.created_at||now,now]);return aiProviderRow(getAiProvider(id))})
 ipcMain.handle('ai:provider:delete',async(_,id)=>{const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Delete provider'],defaultId:0,cancelId:0,message:'Delete this provider and its encrypted credential?'});if(answer.response!==1)return false;run('DELETE FROM ai_providers WHERE id=?',[id]);return true})
 ipcMain.handle('ai:provider:test',async(_,id)=>testAiProvider(id))
-ipcMain.handle('ai:agents:list',()=>dbRows('SELECT a.*,p.name AS provider_name,p.provider_type,p.status AS provider_status,p.status_message AS provider_message FROM ai_agent_profiles a LEFT JOIN ai_providers p ON a.provider_id=p.id ORDER BY a.id').map(row=>({id:row.id,name:row.name,role:row.role,providerId:row.provider_id,providerName:row.provider_name||null,providerType:row.provider_type||null,providerStatus:row.provider_status||'not_connected',providerMessage:row.provider_message||'No provider selected.',model:row.model||'',enabled:Boolean(row.enabled),instructions:row.instructions||'',maxContextChars:row.max_context_chars})))
-ipcMain.handle('ai:agent:save',(_,input)=>{const old=getAgent(input.id),providerId=input.providerId||null;if(providerId)getAiProvider(providerId);run('UPDATE ai_agent_profiles SET provider_id=?,model=?,enabled=?,instructions=?,max_context_chars=? WHERE id=?',[providerId,String(input.model||''),input.enabled===false?0:1,String(input.instructions||'').slice(0,8000),Math.min(100000,Math.max(2000,Number(input.maxContextChars)||40000)),old.id]);return true})
+ipcMain.handle('ai:agents:list',()=>listAiAgents())
+ipcMain.handle('ai:agent:save',(_,input)=>{const old=getAgent(input.id),providerId=input.providerId||null;if(providerId)getAiProvider(providerId);const capacity=input.capacity===undefined?teamWorkflow.clampCapacity(old.capacity):teamWorkflow.clampCapacity(input.capacity);run('UPDATE ai_agent_profiles SET provider_id=?,model=?,enabled=?,instructions=?,max_context_chars=?,capacity=? WHERE id=?',[providerId,String(input.model||''),input.enabled===false?0:1,String(input.instructions||'').slice(0,8000),Math.min(100000,Math.max(2000,Number(input.maxContextChars)||40000)),capacity,old.id]);return true})
 ipcMain.handle('ai:conversations:list',(_,projectId)=>{getProject(projectId);return dbRows('SELECT * FROM ai_conversations WHERE project_id=? ORDER BY updated_at DESC LIMIT 100',[projectId]).map(conversationRow)})
 ipcMain.handle('ai:conversation:create',(_,projectId,title='New conversation')=>{getProject(projectId);const id=randomUUID(),now=new Date().toISOString();run('INSERT INTO ai_conversations(id,project_id,title,created_at,updated_at) VALUES(?,?,?,?,?)',[id,projectId,String(title).slice(0,120),now,now]);return conversationRow(dbRows('SELECT * FROM ai_conversations WHERE id=?',[id])[0])})
 ipcMain.handle('ai:conversation:messages',(_,id)=>dbRows('SELECT * FROM ai_messages WHERE conversation_id=? ORDER BY created_at',[id]).map(row=>({id:row.id,agentId:row.agent_id,role:row.role,content:row.content,status:row.status,createdAt:row.created_at})))
 ipcMain.handle('ai:conversation:delete',async(_,id)=>{const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Delete conversation'],defaultId:0,cancelId:0,message:'Delete this conversation and its messages?'});if(answer.response!==1)return false;run('DELETE FROM ai_conversations WHERE id=?',[id]);return true})
 ipcMain.handle('ai:send',async(event,input)=>{const project=getProject(input.projectId),agent=getAgent(input.agentId);if(!agent.enabled)throw new Error('This agent is disabled.');const provider=await providerForAgent(agent);await confirmOllamaResources(provider);const conversationId=input.conversationId||randomUUID(),requestId=String(input.requestId||randomUUID()),now=new Date().toISOString();if(!input.conversationId)run('INSERT INTO ai_conversations(id,project_id,title,created_at,updated_at) VALUES(?,?,?,?,?)',[conversationId,project.id,String(input.text||'New conversation').slice(0,120),now,now]);else{const existing=dbRows('SELECT id FROM ai_conversations WHERE id=? AND project_id=?',[conversationId,project.id])[0];if(!existing)throw new Error('Conversation does not belong to this project.')}const text=String(input.text||'').trim();if(!text||text.length>20000)throw new Error('Enter a message up to 20,000 characters.');if(input.contextPaths?.length&&!input.shareContext)throw new Error('Project context was selected but external sharing was not approved.');const context=await createPromptContext(project.id,input.contextPaths||[],agent,input.shareContext===true);const system=[`You are ${agent.name}. ${agent.role}`,agent.instructions||'',context.system].filter(Boolean).join('\n\n');const history=dbRows('SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at',[conversationId]).map(row=>({role:row.role,content:row.content}));const messages=[{role:'system',content:system},...history,{role:'user',content:text}];const userId=randomUUID();run('INSERT INTO ai_messages(id,conversation_id,agent_id,role,content,created_at) VALUES(?,?,?,?,?,?)',[userId,conversationId,agent.id,'user',text,now]);run('UPDATE ai_conversations SET updated_at=? WHERE id=?',[now,conversationId]);run('INSERT INTO ai_tasks(id,project_id,conversation_id,description,assigned_agent_id,status,created_at) VALUES(?,?,?,?,?,?,?)',[requestId,project.id,conversationId,text,agent.id,'queued',now]);insertEvent(requestId,'created',`Assigned to ${agent.name}`);const queuedResult=await taskQueue.submit(requestId,async signal=>{const onChunk=chunk=>event.sender.send('ai:delta',{requestId,agentId:agent.id,chunk});let answer;try{answer=await invokeAgent(provider,messages,{cwd:project.root,signal,onChunk})}catch(error){answer={status:'error',message:String(error?.message||error).slice(0,1000)}}if(answer.status!=='completed'){run('UPDATE ai_tasks SET status=?,error=?,completed_at=? WHERE id=?',[answer.status==='cancelled'?'cancelled':'failed',answer.message||'Request failed.',new Date().toISOString(),requestId]);insertEvent(requestId,answer.status||'failed',answer.message||'');return{ok:false,status:answer.status,message:answer.message,requestId,conversationId,contextFiles:context.files,excluded:context.excluded}}const assistantId=randomUUID();run('INSERT INTO ai_messages(id,conversation_id,agent_id,role,content,created_at) VALUES(?,?,?,?,?,?)',[assistantId,conversationId,agent.id,'assistant',answer.text, new Date().toISOString()]);run('UPDATE ai_tasks SET status="completed",output=?,completed_at=? WHERE id=?',[answer.text,new Date().toISOString(),requestId]);insertEvent(requestId,'completed',`${context.files.length} context files`);run('INSERT INTO ai_execution_logs(id,project_id,task_id,agent_id,action_type,detail,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),project.id,requestId,agent.id,'provider_request',`${agent.name} response completed; ${context.files.length} context files shared.`,new Date().toISOString()]);return{ok:true,text:answer.text,requestId,conversationId,contextFiles:context.files,excluded:context.excluded}});return queuedResult?.cancelled?{ok:false,status:'cancelled',message:'Task cancelled before it started.',requestId,conversationId,contextFiles:context.files,excluded:context.excluded}:queuedResult})
 ipcMain.handle('ai:cancel',(_,id)=>taskQueue.cancel(String(id)))
+const activeTeamRuns=new Map()
+function teamSenderOpen(sender){return Boolean(sender)&&(typeof sender.isDestroyed!=='function'||!sender.isDestroyed())}
+function emitTeamUpdate(sender,projectId,runId){if(!teamSenderOpen(sender))return;try{sender.send('ai:team-update',{projectId,runId})}catch{}}
+function teamItemDto(row){return{id:row.id,runId:row.run_id,position:row.position,workerAgentId:row.worker_agent_id,workerName:row.worker_name||row.worker_agent_id,title:row.title,description:row.description,status:row.status,approvalState:row.approval_state,autoApproved:Boolean(row.auto_approved),output:row.output,error:row.error,startedAt:row.started_at||null,completedAt:row.completed_at||null,decidedAt:row.decided_at||null}}
+function getTeamItems(runId){return dbRows('SELECT i.*,COALESCE(a.name,i.worker_agent_id) AS worker_name FROM ai_team_items i LEFT JOIN ai_agent_profiles a ON a.id=i.worker_agent_id WHERE i.run_id=? ORDER BY i.position',[runId]).map(teamItemDto)}
+function teamRunDto(row){return{id:row.id,projectId:row.project_id,leaderAgentId:row.leader_agent_id,leaderName:row.leader_name||row.leader_agent_id,request:row.request,summary:row.summary,autoApprove:Boolean(row.auto_approve),status:row.status,error:row.error,workerCount:row.worker_count,totalCapacity:row.total_capacity,plannedCount:row.planned_count,createdAt:row.created_at,completedAt:row.completed_at||null,items:getTeamItems(row.id)}}
+function getTeamRunRow(runId){const row=dbRows('SELECT r.*,COALESCE(a.name,r.leader_agent_id) AS leader_name FROM ai_team_runs r LEFT JOIN ai_agent_profiles a ON a.id=r.leader_agent_id WHERE r.id=?',[runId])[0];if(!row)throw new Error('Team run not found.');return row}
+function getTeamRunDto(runId){return teamRunDto(getTeamRunRow(runId))}
+async function requestTeamAgent({project,agent,system,user,taskId,label,state}){
+ if(state?.cancelled)return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
+ const provider=await providerForAgent(agent)
+ if(state?.cancelled)return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
+ await confirmOllamaResources(provider)
+ if(state?.cancelled)return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
+ const startedAt=new Date().toISOString()
+ run('INSERT INTO ai_tasks(id,project_id,conversation_id,description,assigned_agent_id,status,created_at) VALUES(?,?,?,?,?,?,?)',[taskId,project.id,null,String(label).slice(0,500),agent.id,'queued',startedAt])
+ const queued=await taskQueue.submit(taskId,async signal=>{
+  if(state?.cancelled){
+   const cancelledAt=new Date().toISOString()
+   run('UPDATE ai_tasks SET status=?,error=?,completed_at=? WHERE id=?',['cancelled','Task cancelled before it started.',cancelledAt,taskId])
+   insertEvent(taskId,'cancelled','Task cancelled before it started.')
+   return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
+  }
+  let answer
+  try{answer=await invokeAgent(provider,[{role:'system',content:system},{role:'user',content:user}],{cwd:project.root,signal})}catch(error){answer={status:'error',message:String(error?.message||error)}}
+  const finishedAt=new Date().toISOString()
+  if(answer.status!=='completed'){
+   const status=answer.status==='cancelled'?'cancelled':'failed',message=String(answer.message||'Request failed.').slice(0,1000)
+   run('UPDATE ai_tasks SET status=?,error=?,completed_at=? WHERE id=?',[status,message,finishedAt,taskId])
+   insertEvent(taskId,status,message)
+   return{ok:false,status:answer.status||'error',message}
+  }
+  run('UPDATE ai_tasks SET status=\'completed\',output=?,completed_at=? WHERE id=?',[answer.text,finishedAt,taskId])
+  insertEvent(taskId,'completed',`Team task for ${agent.name}`)
+  run('INSERT INTO ai_execution_logs(id,project_id,task_id,agent_id,action_type,detail,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),project.id,taskId,agent.id,'team_request',`${agent.name} completed a team task.`,finishedAt])
+  return{ok:true,text:answer.text}
+ })
+ if(queued?.cancelled)return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
+ return queued||{ok:false,status:'error',message:'Team task did not run.'}
+}
+async function executeTeamRun({sender,runId,project,leader,workers,request,autoApprove,state}){
+ const emit=()=>emitTeamUpdate(sender,project.id,runId),now=()=>new Date().toISOString()
+ try{
+  run('UPDATE ai_team_runs SET status=? WHERE id=?',['planning',runId]);emit()
+  const leaderPrompt=teamWorkflow.buildLeaderPrompt({request,leader,workers})
+  const leaderTaskId=randomUUID();state.currentTaskId=leaderTaskId
+  const planResult=await requestTeamAgent({project,agent:leader,system:leaderPrompt.system,user:leaderPrompt.user,taskId:leaderTaskId,label:`Team leader plan: ${request.slice(0,180)}`,state})
+  state.currentTaskId=null
+  if(state.cancelled||planResult.status==='cancelled'||!planResult.ok){
+   const cancelled=state.cancelled||planResult.status==='cancelled',message=cancelled?'Team run cancelled while the leader was planning.':(planResult.message||'Team leader planning failed.')
+   run('UPDATE ai_team_runs SET status=?,error=?,completed_at=? WHERE id=?',[cancelled?'cancelled':'failed',message,now(),runId]);emit();return
+  }
+  const plan=teamWorkflow.parseLeaderPlan(planResult.text,workers)
+  const totalCapacity=Math.min(teamWorkflow.MAX_TEAM_TASKS,workers.reduce((sum,worker)=>sum+worker.capacity,0))
+  run('UPDATE ai_team_runs SET status=?,summary=?,planned_count=?,total_capacity=? WHERE id=?',['running',plan.summary||'',plan.items.length,totalCapacity,runId])
+  const workerMap=new Map(workers.map(worker=>[worker.id,worker])),entries=[]
+  plan.items.forEach((item,index)=>{const id=randomUUID();entries.push({...item,id,worker:workerMap.get(item.workerId)});run('INSERT INTO ai_team_items(id,run_id,position,worker_agent_id,title,description,status,approval_state) VALUES(?,?,?,?,?,?,?,?)',[id,runId,index,item.workerId,item.title,item.description,'queued','pending'])})
+  emit()
+  for(const entry of entries){
+   if(state.cancelled){run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE id=?',['cancelled','Team run cancelled by user.',now(),entry.id]);emit();continue}
+   if(!entry.worker){run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE id=?',['failed','Assigned worker profile is unavailable.',now(),entry.id]);emit();continue}
+   run('UPDATE ai_team_items SET status=?,started_at=? WHERE id=?',['running',now(),entry.id]);emit()
+   state.currentTaskId=entry.id
+   const prompt=teamWorkflow.buildWorkerPrompt({run:{request,summary:plan.summary||''},leader,worker:entry.worker,item:{position:entry.position,title:entry.title,description:entry.description},total:entries.length})
+   let result
+   try{result=await requestTeamAgent({project,agent:entry.worker,system:prompt.system,user:prompt.user,taskId:entry.id,label:`Team worker: ${entry.title}`,state})}catch(error){result={ok:false,status:'error',message:String(error?.message||error)}}
+   state.currentTaskId=null
+   if(state.cancelled||result.status==='cancelled')run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE id=?',['cancelled',state.cancelled?'Team run cancelled by user.':'Task cancelled.',now(),entry.id])
+   else if(result.ok){
+    const decision=teamWorkflow.approvalAfterCompletion(autoApprove),completed=now()
+    run('UPDATE ai_team_items SET status=?,output=?,error=?,approval_state=?,auto_approved=?,completed_at=?,decided_at=? WHERE id=?',['completed',result.text||'','',decision.approvalState,decision.autoApproved?1:0,completed,decision.autoApproved?completed:null,entry.id])
+   }else run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE id=?',['failed',String(result.message||'Worker request failed.').slice(0,1000),now(),entry.id])
+   emit()
+  }
+  const statuses=dbRows('SELECT status FROM ai_team_items WHERE run_id=?',[runId]),finalStatus=teamWorkflow.summarizeRun({cancelled:state.cancelled,items:statuses})
+  const finalError=finalStatus==='cancelled'?'Team run cancelled by user.':finalStatus==='failed'?'All delegated work items failed.':finalStatus==='partial'?'Some work items failed. Review item errors.':''
+  run('UPDATE ai_team_runs SET status=?,error=?,completed_at=? WHERE id=?',[finalStatus,finalError,now(),runId]);emit()
+ }catch(error){
+  const message=String(error?.message||error).slice(0,1000)
+  try{
+   run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE run_id=? AND status IN (\'queued\',\'running\')',['cancelled',state.cancelled?'Team run cancelled by user.':message,now(),runId])
+   const row=getTeamRunRow(runId)
+   if(row.status!=='cancelled'||!state.cancelled)run('UPDATE ai_team_runs SET status=?,error=?,completed_at=? WHERE id=?',[state.cancelled?'cancelled':'failed',state.cancelled?'Team run cancelled by user.':message,now(),runId])
+  }catch{}
+  emit()
+ }finally{state.currentTaskId=null;activeTeamRuns.delete(runId)}
+}
+ipcMain.handle('ai:team:runs',(_,projectId)=>{getProject(projectId);return dbRows('SELECT r.*,COALESCE(a.name,r.leader_agent_id) AS leader_name FROM ai_team_runs r LEFT JOIN ai_agent_profiles a ON a.id=r.leader_agent_id WHERE r.project_id=? ORDER BY r.created_at DESC LIMIT 20',[projectId]).map(teamRunDto)})
+ipcMain.handle('ai:team:run',async(event,input)=>{
+ const project=getProject(input?.projectId),request=String(input?.request||'').trim()
+ if(!request||request.length>20000)throw new Error('Enter a team request up to 20,000 characters.')
+ const agents=listAiAgents(),leader=agents.find(agent=>agent.id===input?.leaderId)
+ if(!leader)throw new Error('Select a team leader.')
+ if(!leader.enabled)throw new Error('The selected team leader is disabled.')
+ if(leader.providerStatus!=='connected')throw new Error('Configure a provider and pass its connection test for the team leader first.')
+ const workers=teamWorkflow.eligibleWorkers(agents,leader.id)
+ if(!workers.length)throw new Error('At least one connected worker besides the team leader is required.')
+ const autoApprove=input?.autoApprove===true,runId=randomUUID(),createdAt=new Date().toISOString(),totalCapacity=Math.min(teamWorkflow.MAX_TEAM_TASKS,workers.reduce((sum,worker)=>sum+worker.capacity,0))
+ run('INSERT INTO ai_team_runs(id,project_id,leader_agent_id,request,summary,auto_approve,status,error,worker_count,total_capacity,planned_count,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[runId,project.id,leader.id,request,'',autoApprove?1:0,'queued','',workers.length,totalCapacity,0,createdAt])
+ const state={cancelled:false,currentTaskId:null};activeTeamRuns.set(runId,state)
+ void executeTeamRun({sender:event.sender,runId,project,leader,workers,request,autoApprove,state})
+ return getTeamRunDto(runId)
+})
+ipcMain.handle('ai:team:cancel',(_,runId)=>{
+ const row=getTeamRunRow(String(runId)),state=activeTeamRuns.get(row.id)
+ if(state){state.cancelled=true;if(state.currentTaskId)taskQueue.cancel(state.currentTaskId);return true}
+ if(['queued','planning','running'].includes(row.status)){
+  const now=new Date().toISOString()
+  run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE run_id=? AND status IN (\'queued\',\'running\')',['cancelled','Team run cancelled by user.',now,row.id])
+  run('UPDATE ai_team_runs SET status=?,error=?,completed_at=? WHERE id=?',['cancelled','Team run cancelled by user.',now,row.id])
+  for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('ai:team-update',{projectId:row.project_id,runId:row.id})
+  return true
+ }
+ return false
+})
+ipcMain.handle('ai:team:decide',(event,input)=>{
+ const row=dbRows('SELECT i.*,r.project_id FROM ai_team_items i JOIN ai_team_runs r ON r.id=i.run_id WHERE i.id=? AND i.run_id=?',[String(input?.itemId||''),String(input?.runId||'')])[0]
+ if(!row)throw new Error('Team work item not found.')
+ const outcome=teamWorkflow.resolveResultDecision({decision:input?.decision,status:row.status,approvalState:row.approval_state}),now=new Date().toISOString()
+ run('UPDATE ai_team_items SET approval_state=?,decided_at=? WHERE id=?',[outcome.approvalState,now,row.id])
+ run('INSERT INTO ai_execution_logs(id,project_id,task_id,agent_id,action_type,detail,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),row.project_id,row.id,row.worker_agent_id,`team_result_${outcome.approvalState}`,`User ${outcome.approvalState} result: ${row.title}`,now])
+ const item=dbRows('SELECT i.*,COALESCE(a.name,i.worker_agent_id) AS worker_name FROM ai_team_items i LEFT JOIN ai_agent_profiles a ON a.id=i.worker_agent_id WHERE i.id=?',[row.id])[0]
+ emitTeamUpdate(event.sender,row.project_id,row.run_id)
+ return teamItemDto(item)
+})
 ipcMain.handle('ai:tasks:list',(_,projectId)=>{getProject(projectId);return dbRows('SELECT t.*,a.name AS agent_name FROM ai_tasks t LEFT JOIN ai_agent_profiles a ON a.id=t.assigned_agent_id WHERE t.project_id=? ORDER BY t.created_at DESC LIMIT 100',[projectId]).map(row=>({id:row.id,description:row.description,agentId:row.assigned_agent_id,agentName:row.agent_name,conversationId:row.conversation_id,status:row.status,output:row.output,error:row.error,createdAt:row.created_at,startedAt:row.started_at,completedAt:row.completed_at}))})
 ipcMain.handle('ai:memory:list',(_,projectId)=>{getProject(projectId);return dbRows('SELECT * FROM project_memory WHERE project_id=? ORDER BY updated_at DESC',[projectId]).map(row=>({id:row.id,title:row.title,content:row.content,approved:Boolean(row.approved),updatedAt:row.updated_at}))})
 ipcMain.handle('ai:memory:save',(_,input)=>{getProject(input.projectId);const now=new Date().toISOString(),id=input.id||randomUUID();run('INSERT INTO project_memory(id,project_id,title,content,approved,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,content=excluded.content,approved=excluded.approved,updated_at=excluded.updated_at',[id,input.projectId,String(input.title||'Technical note').slice(0,120),String(input.content||'').slice(0,10000),input.approved?1:0,now,now]);return id})
