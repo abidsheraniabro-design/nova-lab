@@ -9,3 +9,41 @@
 @media(max-width:760px){.builder-library{display:flex}.responsive-row{grid-template-columns:54px 1fr 1fr auto}}
 .builder-canvas-wrap{justify-content:flex-start}
 .builder-canvas{max-width:none;flex:0 0 auto;margin:0 auto}
+
+/* v0.5.0 Android SDK/signing and backend generation */
+.p4-card code{padding:1px 5px;border-radius:5px;background:#f1efff;color:#5f48cf;font:11px ui-monospace,SFMono-Regular,monospace}
+.p4-inline-action{align-self:flex-start}
+.p4-sdk-summary{display:grid;gap:7px;padding:12px;border:1px solid #ececf1;border-radius:10px;background:#fbfbfe}
+.p4-sdk-summary small{color:#747684;font-size:11px;overflow-wrap:anywhere}
+.p4-sdk-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
+.p4-sdk-head b{font-size:13px;color:#2b2d3a}
+.p4-chip-row{display:flex;flex-wrap:wrap;gap:6px}
+.p4-chip{padding:4px 8px;border-radius:99px;font-size:10px;font-weight:700;letter-spacing:.02em}
+.p4-chip.ready{background:#e8f7ef;color:#217a50}
+.p4-chip.missing{background:#fdf0e4;color:#a05d16}
+.p4-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.p4-input-row{display:flex;gap:6px;align-items:center}
+.p4-input-row input{flex:1;min-width:0}
+.p4-input-row button{white-space:nowrap}
+.p4-sign-result{margin:0;padding:9px 11px;border-radius:8px;font-size:12px;overflow-wrap:anywhere}
+.p4-sign-result.ok{background:#edf8f2;color:#1f7a4d}
+.p4-sign-result.fail{background:#fdf0f1;color:#a63845}
+.p4-verify{display:grid;gap:4px;padding:11px;border-radius:9px;font-size:11px;overflow-wrap:anywhere}
+.p4-verify.ok{background:#edf8f2;border:1px solid #c8ead7;color:#1f6d47}
+.p4-verify.fail{background:#fdf1f2;border:1px solid #f2d4d8;color:#98333f}
+.p4-verify small{font-size:10px;color:#5d6472;font-family:ui-monospace,SFMono-Regular,monospace;overflow-wrap:anywhere}
+.p4-history-list{display:grid;gap:2px;padding-top:6px;border-top:1px solid #eeeef2}
+.p4-subtitle{color:#858793;font-size:10px;font-weight:800;letter-spacing:.11em}
+.p4-hint{flex:1;min-width:170px;color:#858793;font-size:11px}
+.backend-card{min-width:0}
+.backend-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;padding:10px 12px;border-radius:9px;background:#f8f7ff;border:1px solid #e8e4fb}
+.backend-summary b{font-size:13px;color:#3d3568}
+.backend-summary small{color:#77738f;font-size:11px}
+.backend-file-tabs{display:flex;flex-wrap:wrap;gap:5px}
+.backend-file-tabs button{border:1px solid #e6e4f0;border-radius:7px;background:#fff;padding:6px 9px;color:#66637c;font:11px ui-monospace,SFMono-Regular,monospace;cursor:pointer}
+.backend-file-tabs button.active{border-color:#7559ed;background:#f1efff;color:#5b43c7;font-weight:700}
+.backend-preview{display:grid;gap:6px;min-width:0}
+.backend-preview-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:#5d5f70;flex-wrap:wrap}
+.backend-preview-head small{color:#8b8d9b}
+.backend-code{max-height:300px;min-height:120px;margin:0;overflow:auto;white-space:pre;overflow-wrap:normal}
+@media(max-width:760px){.p4-input-row{flex-wrap:wrap}.p4-form-grid{grid-template-columns:1fr}}

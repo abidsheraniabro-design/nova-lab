@@ -76,6 +76,10 @@ const MIGRATION_8 = [
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_visual_builder_definitions_name ON visual_builder_definitions(project_id,name)',
   'CREATE INDEX IF NOT EXISTS idx_visual_builder_definitions_project ON visual_builder_definitions(project_id,updated_at DESC)',
 ]
+const MIGRATION_9 = [
+  'CREATE TABLE IF NOT EXISTS android_signing_history (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, source_apk TEXT NOT NULL, signed_apk TEXT, alias TEXT NOT NULL, keystore_name TEXT NOT NULL, status TEXT NOT NULL, command TEXT NOT NULL, output TEXT NOT NULL DEFAULT "", verified INTEGER NOT NULL DEFAULT 0, cert_sha256 TEXT, duration_ms INTEGER, created_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE INDEX IF NOT EXISTS idx_android_signing_project_created ON android_signing_history(project_id,created_at DESC)',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -90,5 +94,6 @@ function initializeSchema(database) {
   apply(6,MIGRATION_6)
   apply(7,MIGRATION_7)
   apply(8,MIGRATION_8)
+  apply(9,MIGRATION_9)
 }
 module.exports={initializeSchema}

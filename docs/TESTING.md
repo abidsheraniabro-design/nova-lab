@@ -1,5 +1,11 @@
 # Phase 4 verification report
 
+## v0.5.0 Android SDK/signing and backend generation verification
+
+- Host (Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0): `pnpm build` passed (`tsc -b && vite build`), `pnpm lint` passed with no warnings, and `pnpm test` passed 130 tests with 1 platform-specific host-shell integration test skipped (19 test files passed, 1 skipped; 131 total tests). `node --check` passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/database.cjs`, `electron/android-services.cjs`, and `electron/backend-services.cjs`.
+- New tests cover Android SDK discovery with fake SDK directory layouts (Linux and Windows wrapper names, missing SDK state), signing input and alias validation, password environment indirection, secret scrubbing, signed output path derivation, Windows `cmd.exe` batch wrapping and unsafe-argument rejection, `apksigner` verify output parsing, backend spec normalization/type aliases/reserved-name rejection/limits/JSON answer parsing, deterministic generated file set, real SQLite CRUD against the generated server and `frontend-api.js` client (including validation, 404/409, CORS, and limits), generated `node --test` suite execution, and migration 9 `android_signing_history` persistence/cascade.
+- Not verified in this environment: real Android SDK/`apksigner`/`keytool` runs or actual APK signing and verification with a keystore, interactive Electron GUI click-through of the signing and backend cards on Windows, live provider accounts returning backend plans, real GitHub writes, real Windows 11 upgrade from v0.4.0 user data, and physical-device install/launch.
+
 ## v0.4.0 Git/GitHub hub and live dashboard verification
 
 - Host (Android/Linux ARM64, Node.js 26.13.1, pnpm 12.22.0): `pnpm build` passed (`tsc -b && vite build`), `pnpm lint` passed with no warnings, and `pnpm test` passed 113 tests with 1 platform-specific host-shell integration test skipped (17 test files passed, 1 skipped; 114 total tests). `node --check` passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/git-services.cjs`, and `electron/dashboard-services.cjs`.

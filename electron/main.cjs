@@ -19,6 +19,8 @@ const { createCredentialStore } = require('./credential-store.cjs')
 const phase4=require('./phase4-services.cjs')
 const gitServices=require('./git-services.cjs')
 const dashboardServices=require('./dashboard-services.cjs')
+const androidServices=require('./android-services.cjs')
+const backendServices=require('./backend-services.cjs')
 const credentialStore=createCredentialStore(safeStorage)
 const aiEngine=createAIEngine()
 const hardwareSampler=phase4.createHardwareSampler()
@@ -598,6 +600,40 @@ ipcMain.handle('builder:asset:import',async(_,projectId)=>{
   return{path:relative,name:filename,size:stat.size,mime:phase4.assetMimeType(relative)}
 })
 ipcMain.handle('builder:export',async(_,input)=>{const project=getProject(input.projectId),target=await projectPath(input.projectId,input.path);if(typeof input.content!=='string'||Buffer.byteLength(input.content)>2*1024*1024)throw new Error('Generated source exceeds the 2 MB file limit.');const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Write generated source'],defaultId:0,cancelId:0,title:'Approve generated UI source',message:`Write editable source to ${input.path}?`,detail:'The project file will be backed up before it is replaced.'});if(approval.response!==1)return false;await fs.mkdir(path.dirname(target),{recursive:true});await createBackup(project,target);const temporary=`${target}.nova-${randomUUID()}.tmp`;await fs.writeFile(temporary,input.content,{encoding:'utf8',flag:'wx'});await fs.rename(temporary,target);run('INSERT INTO ai_execution_logs(id,project_id,action_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),project.id,'approved_visual_source_export',input.path,new Date().toISOString()]);return true})
+function normalizeBackendInput(input){
+ if(!input||typeof input!=='object')throw new Error('Invalid backend generation request.')
+ return input.answer!==undefined?backendServices.parseBackendSpecAnswer(input.answer):backendServices.normalizeBackendSpec(input.spec)
+}
+ipcMain.handle('builder:backend:preview',(_,input)=>{
+ getProject(input?.projectId)
+ const {spec,files}=backendServices.generateBackendFiles(normalizeBackendInput(input))
+ return{spec,files}
+})
+ipcMain.handle('builder:backend:export',async(_,input)=>{
+ const project=getProject(input?.projectId),{spec,files}=backendServices.generateBackendFiles(normalizeBackendInput(input)),root=await fs.realpath(project.root),backendDir=path.join(root,'backend')
+ if(existsSync(backendDir)&&!isInside(root,await fs.realpath(backendDir)))throw new Error('The backend folder resolves outside this project.')
+ const targets=files.map(file=>{const target=path.resolve(root,file.path);if(!isInside(root,target)||!file.path.startsWith(backendServices.GENERATED_PREFIX)||file.path.includes('..'))throw new Error('Generated backend path is invalid.');return{...file,target}})
+ const listing=files.map(file=>`${file.path} (${file.bytes} bytes)`).join('\n')
+ const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Write backend files'],defaultId:0,cancelId:0,title:'Approve generated backend files',message:`Write ${files.length} generated files to ${backendDir}?`,detail:`${listing}\n\nExisting files are backed up before replacement. The generated local API has no authentication; review it before exposing it to a network.`})
+ if(approval.response!==1)return{cancelled:true}
+ const pairs=[],written=[],backups=[]
+ try{
+  for(const file of targets){
+   await fs.mkdir(path.dirname(file.target),{recursive:true})
+   if(existsSync(file.target)&&(await fs.stat(file.target)).isDirectory())throw new Error(`${file.path} is an existing folder.`)
+   const temporary=`${file.target}.nova-${randomUUID()}.tmp`
+   await fs.writeFile(temporary,file.content,{encoding:'utf8',flag:'wx'})
+   pairs.push({file,temporary})
+  }
+  for(const {file,temporary} of pairs){
+   if(existsSync(file.target)){const backup=await createBackup(project,file.target);if(backup)backups.push(backup.path)}
+   await fs.rename(temporary,file.target)
+   written.push(file.path)
+  }
+ }catch(error){await Promise.all(pairs.map(({temporary})=>fs.rm(temporary,{force:true}).catch(()=>{})));throw error}
+ run('INSERT INTO ai_execution_logs(id,project_id,action_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),project.id,'approved_backend_generation',`${written.length} files · ${spec.name}`.slice(0,500),new Date().toISOString()])
+ return{written,backups,spec}
+})
 
 function hardwarePermissions(){return Object.fromEntries(dbRows('SELECT metric,enabled FROM hardware_permission_settings').map(row=>[row.metric,Boolean(row.enabled)]))}
 async function captureHardware(){const permissions=hardwarePermissions(),sample=await hardwareSampler({diskPath:app.getPath('userData'),permissions});if(permissions.background||hardwareWindow){database.run('BEGIN IMMEDIATE');try{database.run('INSERT INTO hardware_usage_history(id,captured_at,cpu_percent,ram_used_bytes,ram_total_bytes,disk_used_bytes,disk_total_bytes,gpu_name,gpu_percent,vram_used_bytes,vram_total_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[randomUUID(),sample.capturedAt,sample.cpu?.percent,sample.ram?.usedBytes,sample.ram?.totalBytes,sample.disk?.usedBytes,sample.disk?.totalBytes,sample.gpu?.name,sample.gpu?.percent,sample.gpu?.vramUsedBytes,sample.gpu?.vramTotalBytes]);database.run('DELETE FROM hardware_usage_history WHERE id NOT IN (SELECT id FROM hardware_usage_history ORDER BY captured_at DESC LIMIT 120)');database.run('COMMIT');saveDb()}catch(error){database.run('ROLLBACK');throw error}}return sample}
@@ -625,6 +661,81 @@ ipcMain.handle('android:open-output',async(_,projectId,relative)=>{const target=
 ipcMain.handle('android:adb-action',async(_,action,serial,arg='')=>{if(action==='restart')return phase4.spawnProcess(findAdb(),['kill-server'],{timeoutMs:10000});if(!serial)throw new Error('Select a device.');if(action==='connect'){if(!/^([\da-fA-F.:]+)$/.test(serial))throw new Error('Enter an Android device address such as 192.168.1.20:5555.');const answer=await dialog.showMessageBox({type:'question',buttons:['Cancel','Connect'],defaultId:0,cancelId:0,message:`Connect to Android device ${serial} over Wi-Fi?`});if(answer.response!==1)return{cancelled:true};return phase4.spawnProcess(findAdb(),['connect',serial],{timeoutMs:15000})}if(action==='disconnect')return phase4.spawnProcess(findAdb(),['disconnect',serial],{timeoutMs:10000});if(action==='install'){const apk=path.resolve(String(arg));const stat=await fs.stat(apk);if(path.extname(apk).toLowerCase()!=='.apk'||stat.size<4)throw new Error('Select an existing APK file.');const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Install APK'],defaultId:0,cancelId:0,message:`Install ${path.basename(apk)} on ${serial}?`,detail:'Android will receive the APK through adb install -r.'});if(approval.response!==1)return{cancelled:true};return phase4.spawnProcess(findAdb(),['-s',serial,'install','-r',apk],{timeoutMs:300000})}if(action==='uninstall'){if(!/^[A-Za-z][\w]*(?:\.[A-Za-z][\w]*)+$/.test(arg))throw new Error('Enter a valid Android package name.');const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Uninstall app'],defaultId:0,cancelId:0,message:`Uninstall ${arg} from ${serial}?`});if(approval.response!==1)return{cancelled:true};return phase4.spawnProcess(findAdb(),['-s',serial,'uninstall',arg],{timeoutMs:120000})}if(action==='logs')return phase4.spawnProcess(findAdb(),['-s',serial,'logcat','-d','-t','500'],{timeoutMs:15000});if(action==='launch'){if(!/^[A-Za-z][\w]*(?:\.[A-Za-z][\w]*)+$/.test(arg))throw new Error('Enter a valid package name.');return phase4.spawnProcess(findAdb(),['-s',serial,'shell','monkey','-p',arg,'1'],{timeoutMs:15000})}throw new Error('Unsupported Android device action.')})
 ipcMain.handle('android:build',async(_,input)=>{const project=getProject(input.projectId),root=await fs.realpath(project.root),variant=input.variant==='release'?'release':'debug',wrapperCandidates=process.platform==='win32'?['gradlew.bat','android/gradlew.bat']:['gradlew','android/gradlew'],wrapper=wrapperCandidates.map(item=>path.join(root,item)).find(item=>existsSync(item));if(!wrapper)throw new Error('No Gradle wrapper found in project root or android/ subfolder. Open an Android or React Native project with its Gradle wrapper.');const working=path.dirname(wrapper),task=`assemble${variant[0].toUpperCase()+variant.slice(1)}`,isWindows=process.platform==='win32',args=isWindows?['/d','/s','/c',`call "${wrapper}" ${task}`]:[wrapper,task],executable=isWindows?'cmd.exe':'/bin/sh',shellArgs=isWindows?args:[wrapper,task];const command=isWindows?`cmd.exe ${args.join(' ')}`:`/bin/sh ${wrapper} ${task}`,approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel',`Build ${variant} APK`],defaultId:0,cancelId:0,title:'Approve Android Gradle build',message:`Run ${task} in ${working}?`,detail:command});const id=randomUUID(),created=new Date().toISOString();if(approval.response!==1){run('INSERT INTO android_build_history(id,project_id,variant,status,command,output,created_at) VALUES(?,?,?,?,?,?,?)',[id,project.id,variant,'cancelled',command,'Build cancelled by user.',created]);return{status:'cancelled',id}}const start=Date.now();let result;try{result=await phase4.spawnProcess(executable,shellArgs,{cwd:working,timeoutMs:1800000})}catch(error){result={code:-1,stdout:'',stderr:String(error.message||error)}}const apkRoot=path.join(working,'app','build','outputs','apk',variant),apkFiles=[];async function scan(directory,depth=0){if(depth>4)return;try{for(const entry of await fs.readdir(directory,{withFileTypes:true})){const target=path.join(directory,entry.name);if(entry.isDirectory())await scan(target,depth+1);else if(entry.name.toLowerCase().endsWith('.apk'))apkFiles.push(target)}}catch{}}await scan(apkRoot);const outputPath=apkFiles.sort((a,b)=>existsSync(b)?0:-1)[0]||null;let valid=false;if(outputPath)try{const bytes=await fs.open(outputPath,'r');const head=Buffer.alloc(4);const read=await bytes.read(head,0,4,0);await bytes.close();valid=read.bytesRead===4&&phase4.hasApkZipSignature(head)}catch{}const success=result.code===0&&valid,log=(result.stdout+(result.stderr?`\n${result.stderr}`:'')).slice(-500000);run('INSERT INTO android_build_history(id,project_id,variant,status,command,output_path,output,duration_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[id,project.id,variant,success?'completed':'failed',command,success?outputPath:null,log,Date.now()-start,created]);return{status:success?'completed':'failed',id,outputPath:success?outputPath:null,durationMs:Date.now()-start,output:log,message:result.code===0&&!valid?'Gradle exited successfully but no valid APK was found.':undefined}})
 ipcMain.handle('android:builds',(_,projectId)=>{getProject(projectId);return dbRows('SELECT * FROM android_build_history WHERE project_id=? ORDER BY created_at DESC LIMIT 50',[projectId]).map(row=>({id:row.id,variant:row.variant,status:row.status,command:row.command,outputPath:row.output_path,output:row.output,durationMs:row.duration_ms,createdAt:row.created_at}))})
+async function resolveProjectApk(project,inputPath){
+ const root=await fs.realpath(project.root),raw=String(inputPath||'').trim()
+ if(!raw||raw.length>androidServices.LIMITS.maxPathLength||/[\0\r\n]/.test(raw))throw new Error('Choose an APK file inside this project.')
+ let target
+ try{target=path.isAbsolute(raw)?await fs.realpath(raw):await fs.realpath(await projectPath(project.id,raw))}catch{throw new Error('APK file was not found inside the project folder.')}
+ if(!isInside(root,target))throw new Error('APK must be inside the project folder.')
+ const stat=await fs.stat(target)
+ if(!stat.isFile()||path.extname(target).toLowerCase()!=='.apk')throw new Error('Choose an existing .apk file.')
+ if(stat.size<4)throw new Error('APK file is too small to be a valid package.')
+ const handle=await fs.open(target,'r'),header=Buffer.alloc(4),read=await handle.read(header,0,4,0);await handle.close()
+ if(read.bytesRead!==4||!phase4.hasApkZipSignature(header))throw new Error('Selected file does not start with an APK/ZIP header.')
+ return{root,target,relative:path.relative(root,target).replaceAll(path.sep,'/')}
+}
+async function resolveKeystorePath(project,rawPath){
+ const raw=String(rawPath||'').trim()
+ if(!raw||raw.length>androidServices.LIMITS.maxPathLength||/[\0\r\n]/.test(raw))throw new Error('Choose an Android keystore file.')
+ const root=await fs.realpath(project.root),candidate=path.isAbsolute(raw)?path.resolve(raw):path.resolve(root,raw)
+ let resolved
+ try{resolved=await fs.realpath(candidate)}catch{throw new Error('Keystore file was not found.')}
+ const stat=await fs.stat(resolved)
+ if(!stat.isFile())throw new Error('Keystore path must be a file.')
+ if(stat.size<1||stat.size>androidServices.LIMITS.maxKeystoreBytes)throw new Error('Keystore file is empty or larger than 5 MB.')
+ return resolved
+}
+async function runApksigner(apksignerPath,args,{cwd,env,timeoutMs}){
+ const spec=androidServices.commandSpec(apksignerPath,args,process.platform)
+ return phase4.spawnProcess(spec.command,spec.args,{cwd,env,timeoutMs})
+}
+ipcMain.handle('android:sdk-status',async()=>{try{return await androidServices.inspectAndroidSdk()}catch(error){return{sdkRoot:null,sdkSource:null,available:false,platforms:[],buildTools:[],platformTools:false,cmdlineTools:false,adb:{path:null,found:false},apksigner:{path:null,source:null,buildToolsVersion:null,found:false},keytool:{path:null,source:null,found:false},sdkmanager:{path:null,source:null,found:false},javaHome:null,message:String(error.message||error)}}})
+ipcMain.handle('android:choose-keystore',async()=>{const answer=await dialog.showOpenDialog({title:'Choose Android keystore',properties:['openFile'],filters:[{name:'Android keystore',extensions:['jks','keystore','p12','pfx','bks']}]});return answer.canceled?null:answer.filePaths[0]})
+ipcMain.handle('android:verify-apk',async(_,input)=>{
+ try{
+  const project=getProject(input?.projectId),apk=await resolveProjectApk(project,input?.apkPath),sdk=await androidServices.inspectAndroidSdk()
+  if(!sdk.apksigner.path)return{available:false,verified:false,schemes:null,signers:[],apkPath:apk.relative,message:'apksigner was not found. Install Android SDK Build-Tools and set ANDROID_SDK_ROOT or ANDROID_HOME, or add apksigner to PATH.'}
+  const result=await runApksigner(sdk.apksigner.path,androidServices.apksignerVerifyArgs(apk.target),{cwd:apk.root,env:process.env,timeoutMs:60000})
+  const parsed=androidServices.parseApksignerVerify(result.stdout),combined=`${result.stdout}${result.stderr?`\n${result.stderr}`:''}`.slice(0,androidServices.LIMITS.maxVerifyOutputBytes).trim()
+  if(result.code!==0)return{available:true,verified:false,schemes:parsed.schemes,signers:parsed.signers,apkPath:apk.relative,message:combined||`apksigner verify exited with code ${result.code}.`}
+  const verified=parsed.verified===true
+  return{available:true,verified,schemes:parsed.schemes,signers:parsed.signers,apkPath:apk.relative,message:verified?'APK signature verified by apksigner.':'apksigner did not confirm a valid signature.'}
+ }catch(error){return{available:true,verified:false,schemes:null,signers:[],apkPath:'',message:String(error.message||error)}}
+})
+ipcMain.handle('android:sign-apk',async(_,input)=>{
+ const project=getProject(input?.projectId),request=androidServices.validateSigningInput(input),apk=await resolveProjectApk(project,request.apkPath),keystore=await resolveKeystorePath(project,request.keystorePath),sdk=await androidServices.inspectAndroidSdk()
+ if(!sdk.apksigner.path)throw new Error('apksigner was not found. Install Android SDK Build-Tools and set ANDROID_SDK_ROOT or ANDROID_HOME, or add apksigner to PATH.')
+ const output=androidServices.signedApkPath(apk.target)
+ if(!isInside(apk.root,output))throw new Error('Signed APK output would leave the project folder.')
+ const relativeOut=path.relative(apk.root,output).replaceAll(path.sep,'/'),signArgs=androidServices.apksignerSignArgs({keystorePath:keystore,alias:request.alias,outputPath:output,inputPath:apk.target}),signSpec=androidServices.commandSpec(sdk.apksigner.path,signArgs,process.platform),signEnv=androidServices.signingEnvironment(request),secrets=[request.storePassword,request.keyPassword],cleanup=text=>androidServices.scrubSecrets(String(text||''),secrets).slice(-androidServices.LIMITS.maxSigningOutputBytes),commandText=`apksigner ${androidServices.formatCommand(signArgs)}`
+ const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Sign APK'],defaultId:0,cancelId:0,title:'Approve Android APK signing',message:`Sign ${apk.relative} with alias ${request.alias}?`,detail:`Command: ${commandText}\nWorking directory: ${apk.root}\nOutput: ${relativeOut}\n\nPasswords are passed to apksigner only through child-process environment variables (${androidServices.PASSWORD_ENV.store}, ${androidServices.PASSWORD_ENV.key}). They are never stored, logged, or shown. An existing signed APK is backed up before replacement.`})
+ if(approval.response!==1)return{cancelled:true,status:'cancelled',verify:{verified:false,schemes:null,signers:[]}}
+ const id=randomUUID(),created=new Date().toISOString(),start=Date.now()
+ let result={code:-1,stdout:'',stderr:''},verify={verified:false,schemes:null,signers:[]},outputText='',outputIsApk=false,backup=null,errorText=''
+ try{
+  if(existsSync(output)){
+   if((await fs.stat(output)).isDirectory())throw new Error('A folder exists at the signed APK output path.')
+   backup=await createBackup(project,output)
+  }
+  result=await phase4.spawnProcess(signSpec.command,signSpec.args,{cwd:apk.root,env:{...process.env,...signEnv},timeoutMs:180000})
+  outputText=`${result.stdout}${result.stderr?`\n${result.stderr}`:''}`.trim()
+  if(result.code===0&&existsSync(output)){
+   try{const handle=await fs.open(output,'r'),head=Buffer.alloc(4),read=await handle.read(head,0,4,0);await handle.close();outputIsApk=read.bytesRead===4&&phase4.hasApkZipSignature(head)}catch{outputIsApk=false}
+   if(outputIsApk){
+    const verifiedResult=await runApksigner(sdk.apksigner.path,androidServices.apksignerVerifyArgs(output),{cwd:apk.root,env:process.env,timeoutMs:60000})
+    const parsed=androidServices.parseApksignerVerify(verifiedResult.stdout)
+    verify={verified:verifiedResult.code===0&&parsed.verified===true,schemes:parsed.schemes,signers:parsed.signers}
+    const verifyText=`${verifiedResult.stdout}${verifiedResult.stderr?`\n${verifiedResult.stderr}`:''}`.trim()
+    if(verifyText&&!verify.verified)outputText=`${outputText}${outputText?'\n':''}${verifyText}`.trim()
+   }
+  }
+ }catch(error){errorText=String(error.message||error)}
+ const status=result.code===0&&outputIsApk&&verify.verified?'completed':'failed',safeOutput=cleanup(`${outputText}${errorText?`\n${errorText}`:''}`),safeCommand=cleanup(commandText),certSha256=verify.signers?.[0]?.sha256||null,persistedOutput=status==='completed'?relativeOut:null
+ run('INSERT INTO android_signing_history(id,project_id,source_apk,signed_apk,alias,keystore_name,status,command,output,verified,cert_sha256,duration_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',[id,project.id,apk.relative,persistedOutput,request.alias,path.basename(keystore),status,safeCommand,safeOutput,verify.verified?1:0,certSha256,Date.now()-start,created])
+ if(status==='completed')logWorkspaceAction(project.id,'approved_android_signing',`${relativeOut} (${request.alias})`)
+ return{id,status,cancelled:false,completed:status==='completed',sourceApk:apk.relative,signedPath:persistedOutput,output:safeOutput,verify,durationMs:Date.now()-start,backedUp:Boolean(backup)}
+})
+ipcMain.handle('android:signing-history',(_,projectId)=>{getProject(projectId);return dbRows('SELECT * FROM android_signing_history WHERE project_id=? ORDER BY created_at DESC LIMIT 30',[projectId]).map(row=>({id:row.id,sourceApk:row.source_apk,signedApk:row.signed_apk,alias:row.alias,keystoreName:row.keystore_name,status:row.status,command:row.command,output:row.output,verified:Boolean(row.verified),certSha256:row.cert_sha256,durationMs:row.duration_ms,createdAt:row.created_at}))})
 
 ipcMain.handle('preview:start',async(_,input)=>{const project=getProject(input.projectId),root=await fs.realpath(project.root),manager=input.manager==='npm'?'npm':'pnpm',port=Math.max(4000,Math.min(49000,Number(input.port)||4174)),command=manager==='npm'?`npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`:`pnpm dev -- --host 127.0.0.1 --port ${port} --strictPort`,approval=await dialog.showMessageBox({type:'question',buttons:['Cancel','Run dev server'],defaultId:0,cancelId:0,message:`Run in ${project.root}?`,detail:command});if(approval.response!==1)return{cancelled:true};if(previewProcesses.has(project.id))throw new Error('A preview process is already running for this project.');const args=manager==='npm'?['run','dev','--','--host','127.0.0.1','--port',String(port),'--strictPort']:['dev','--','--host','127.0.0.1','--port',String(port),'--strictPort'];const executable=process.platform==='win32'?'cmd.exe':manager;const actualArgs=process.platform==='win32'?['/d','/s','/c',`${manager} ${args.map(value=>`"${value}"`).join(' ')}`]:args;const child=spawn(executable,actualArgs,{cwd:root,windowsHide:true,shell:false,stdio:['ignore','pipe','pipe']});let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{output=(output+chunk.toString()).slice(-100000);for(const window of BrowserWindow.getAllWindows())window.webContents.send('preview:output',{projectId:project.id,chunk:chunk.toString()})});previewProcesses.set(project.id,child);const id=randomUUID(),url=`http://127.0.0.1:${port}`;run('INSERT INTO preview_sessions(id,project_id,command,url,status,started_at) VALUES(?,?,?,?,?,?)',[id,project.id,command,url,'starting',new Date().toISOString()]);child.on('close',code=>{previewProcesses.delete(project.id);if(database)run('UPDATE preview_sessions SET status=?,output=?,stopped_at=? WHERE id=?',[code===0?'stopped':'failed',output,new Date().toISOString(),id]);for(const window of BrowserWindow.getAllWindows())window.webContents.send('preview:exit',{projectId:project.id,code})});child.on('error',error=>{previewProcesses.delete(project.id);if(database)run('UPDATE preview_sessions SET status="failed",output=?,stopped_at=? WHERE id=?',[String(error.message),new Date().toISOString(),id])});return{id,url,command,status:'starting'}})
 ipcMain.handle('preview:stop',(_,projectId)=>{const child=previewProcesses.get(projectId);if(!child)return false;child.kill();return true})

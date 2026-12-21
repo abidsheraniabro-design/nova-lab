@@ -268,6 +268,6 @@ export function Dashboard({ managerAgents, notice, onDismissNotice, onNavigate, 
       <button className="bottom-manage" onClick={() => onNavigate('GitHub')}>Open source control <ArrowUpRight size={13} /></button>
     </div>
 
-    <footer className="footer"><span>NOVA LAB <span className="footer-muted">· v0.4.0 source control &amp; live metrics</span></span><span>Built for focus. Designed to ship.</span></footer>
+    <footer className="footer"><span>NOVA LAB <span className="footer-muted">· v0.5.0 Android signing &amp; backend generation</span></span><span>Built for focus. Designed to ship.</span></footer>
   </div>
 }

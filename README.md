@@ -2,7 +2,7 @@
 
 **New Generation Developers — Build Apps. Fix Bugs. Ship Anywhere.**
 
-NOVA LAB is an early-stage, local-first desktop development workspace. It includes project management, a Monaco code studio, a serialized AI engine, a visual app builder, Linux/WSL tooling, Android build helpers, a 20-agent Manager AI team that works in isolated Git-worktree or copy workspaces with reviewable, approval-gated file results, a Git/GitHub source-control hub, and a live local dashboard.
+NOVA LAB is an early-stage, local-first desktop development workspace. It includes project management, a Monaco code studio, a serialized AI engine, a visual app builder, Linux/WSL tooling, Android SDK/build helpers with approval-gated APK signing and verification, Prompt-to-App SQLite backend generation, a 20-agent Manager AI team that works in isolated Git-worktree or copy workspaces with reviewable, approval-gated file results, a Git/GitHub source-control hub, and a live local dashboard.
 
 ## Phase 2 features
 
@@ -32,7 +32,7 @@ See [provider setup](docs/AI_PROVIDERS.md), [Ollama setup](docs/OLLAMA_SETUP.md)
 ## Phase 4 workspaces
 
 - Visual Builder stores screens and nested component groups in SQLite; supports drag/drop into groups, recursive layer browsing, pointer resize handles, dimension/spacing controls, ordering, duplicate/delete, and undo/redo; and generates React and React Native source only after a native approval prompt. Visual Builder 2.0 adds reusable component definitions with instance update/delete handling, multi-screen button navigation, responsive breakpoint overrides (mobile 390 / tablet 768 / desktop 1024 px defaults, editable), project image asset binding/import/preview, and a debounced, serialized save queue that flushes pending edits on tab/project/visibility/unload transitions.
-- Prompt to App asks a configured Phase 3 agent for multiple screen schemas and generates a navigable React or React Native source file from the saved designs. Screen backgrounds persist in SQLite. Generated output still needs user review and approved export; backend/API/database scaffolds, dependency installation and generated test execution are not included.
+- Prompt to App asks a configured Phase 3 agent for multiple screen schemas and generates a navigable React or React Native source file from the saved designs. Screen backgrounds persist in SQLite. Generated output still needs user review and approved export. Phase 8 adds Prompt-to-App backend generation; dependency installation and automatic execution of generated tests are not included.
 - Live Preview starts the selected project's actual `pnpm dev` or `npm run dev` process with a native approval prompt and displays localhost in an iframe. React Native/Expo QR preview is not included.
 - Android Device Manager calls a locally installed ADB, lists authorized/unauthorized devices, reads model/version/resolution when permitted, supports TCP connect, install, logcat, restart, and confirmed uninstall. Wireless pairing UI and ADB/SDK installation are not included.
 - APK Builder runs an existing project's Gradle wrapper after approval and marks success only if Gradle exits successfully and a ZIP/APK signature header exists at the expected output path.
@@ -72,6 +72,16 @@ See [manager team guide](docs/MANAGER_TEAM.md) and [known limitations](docs/KNOW
 
 See [Git, GitHub, and live dashboard guide](docs/GIT_SOURCE_CONTROL.md), [security model](docs/SECURITY.md), and [known limitations](docs/KNOWN_LIMITATIONS.md).
 
+## Phase 8 Android SDK/signing and backend generation
+
+- **Android SDK status:** reads `ANDROID_SDK_ROOT` / `ANDROID_HOME`, `JAVA_HOME`, and `PATH` to report detected platforms, build-tools versions, and the local paths for `apksigner`, `keytool`, `adb`, and `sdkmanager`. Nothing is downloaded or installed by this panel.
+- **APK signature verification:** select an APK inside the project and run `apksigner verify --verbose --print-certs` read-only to show verified status, signing schemes (v1–v4), signer certificate DN, SHA-256 digest, key algorithm, and key size.
+- **Approval-gated release signing:** choose an existing keystore (`.jks`, `.keystore`, `.p12`, `.pfx`, or `.bks`) and key alias, enter the keystore and optional key password for the session only, and confirm a native dialog showing the exact command, environment variable references, working directory, and output path. Signing runs `apksigner sign --ks-pass env:NOVA_LAB_KS_PASS --key-pass env:NOVA_LAB_KEY_PASS ...` and writes `<name>-signed.apk` next to the source APK; existing output files are backed up first. Passwords are passed only through child-process environment variables, are never stored in SQLite, logs, or command arguments, and are scrubbed from captured output. NOVA LAB does not create or manage keystores.
+- **Signed APK verification and history:** after signing, the output is checked for a ZIP/APK header and verified with `apksigner verify`. Signing attempts record source APK, signed APK, alias, keystore file name, status, scrubbed command/output, verification result, certificate SHA-256, and duration in `android_signing_history` (migration 9).
+- **Prompt-to-App backend generation:** asks the selected agent for a JSON data model based on the same prompt, then deterministically generates a dependency-free local backend under `backend/`: `README.md`, `package.json`, `backend-spec.json`, `schema.sql`, `server.js`, `frontend-api.js`, `server.test.js`, and `.gitignore`. The generated Node.js server uses built-in `node:http` and `node:sqlite` (Node.js 22.13+), exposes `/api/health` plus list/get/create/update/delete endpoints per entity with parameterized SQL and validation, caps JSON bodies at 1 MiB, returns 409 for unique conflicts, and includes a generated `node --test` suite. Preview never writes files; **Write backend files** re-validates the spec in the main process, shows a native approval dialog listing every file and target folder, backs up replaced files, and logs the approved generation. The generated API has no authentication and is not started automatically.
+
+See [Android build and signing guide](docs/ANDROID_BUILD.md), [backend generation guide](docs/BACKEND_GENERATION.md), [security model](docs/SECURITY.md), and [known limitations](docs/KNOWN_LIMITATIONS.md).
+
 ## Windows release workflow
 
 The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.4.0 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.4.0) includes a setup installer, portable app, and checksum file; its tag workflow ran 114 tests across 18 files, smoke-tested install/start/uninstall, downloaded the public assets, and verified their checksums. The [release report](docs/RELEASE_REPORT.md) records exact asset sizes and SHA256 digests. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
@@ -80,7 +90,7 @@ Fresh user profiles show a local first-launch guide before the AI workspace. It 
 
 ## Requirements
 
-- Node.js 22 or newer.
+- Node.js 22.13 or newer (generated backends use the built-in `node:sqlite` module).
 - pnpm.
 - Windows 11 x64 to run the intended desktop application. GitHub Actions provides Windows x64 build, test, and basic installer smoke coverage; screen-by-screen GUI and user-data upgrade behavior have not been tested on a physical laptop.
 
@@ -115,7 +125,7 @@ The renderer has no Node integration and uses a frozen preload API. Terminal com
 
 ## Current limitations
 
-Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. The source-control hub does not merge, rebase, stash, clone, or auto-resolve conflicts; GitHub writes require an authenticated `gh` CLI and previously pushed branches. The full master scope remains incomplete: parallel multi-agent execution and automatic merge/conflict resolution, backend/database generation from prompt-to-app, Android SDK/signing and EAS workflows, advanced visual-builder requirements beyond the implemented reusable components/navigation/responsive/assets set, GPU telemetry beyond NVIDIA, and physical-device Windows GUI/upgrade verification are not delivered. See [known limitations](docs/KNOWN_LIMITATIONS.md).
+Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. The source-control hub does not merge, rebase, stash, clone, or auto-resolve conflicts; GitHub writes require an authenticated `gh` CLI and previously pushed branches. The full master scope remains incomplete: parallel multi-agent execution and automatic merge/conflict resolution, EAS/Expo workflows, backend generation beyond the local zero-dependency SQLite CRUD API (no authentication, relations, migrations, or deployment), Android SDK/tool installation and keystore creation, advanced visual-builder requirements beyond the implemented reusable components/navigation/responsive/assets set, GPU telemetry beyond NVIDIA, screenshot-to-code, and physical-device Windows GUI/upgrade verification are not delivered. Real Android SDK/`apksigner` signing, live provider accounts, and GitHub writes remain dependent on the user's environment and were not available for local end-to-end checks. See [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## License
 
