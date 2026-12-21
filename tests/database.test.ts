@@ -7,6 +7,21 @@ beforeAll(async()=>{SQL=await initSqlJs({locateFile:file=>new URL(`../node_modul
 function value(db:Database,sql:string,params:unknown[]=[]){const statement=db.prepare(sql,params);const result=statement.step()?statement.getAsObject():null;statement.free();return result}
 describe('local SQLite persistence',()=>{
  let db:Database
+ it('upgrades a Phase 2 database in place and keeps existing records',()=>{
+  const previous=new SQL.Database()
+  previous.run('CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_opened_at TEXT)')
+  previous.run('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+  previous.run('CREATE TABLE project_settings (project_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(project_id,key))')
+  previous.run('CREATE TABLE terminal_logs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, command TEXT NOT NULL, exit_code INTEGER, output TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)')
+  previous.run('INSERT INTO projects(id,name,root,created_at,updated_at) VALUES(?,?,?,?,?)',['kept','Phase 2','/kept','2026-01-01','2026-01-01'])
+  previous.run('INSERT INTO settings(key,value) VALUES(?,?)',['theme','"light"'])
+  initializeSchema(previous)
+  expect(value(previous,'SELECT name FROM projects WHERE id=?',['kept'])?.name).toBe('Phase 2')
+  expect(value(previous,'SELECT value FROM settings WHERE key=?',['theme'])?.value).toBe('"light"')
+  expect(value(previous,"SELECT name FROM sqlite_master WHERE type='table' AND name='ai_tasks'")?.name).toBe('ai_tasks')
+  expect(value(previous,'SELECT COUNT(*) AS count FROM schema_migrations')?.count).toBe(2)
+  previous.close()
+ })
  it('creates the schema and persists workspace settings after export and reopen',()=>{
   db=new SQL.Database();initializeSchema(db)
   db.run('INSERT INTO settings(key,value) VALUES(?,?)',['theme',JSON.stringify('light')])

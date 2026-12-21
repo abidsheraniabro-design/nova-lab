@@ -2,7 +2,7 @@
 
 **New Generation Developers — Build Apps. Fix Bugs. Ship Anywhere.**
 
-NOVA LAB is an early-stage, local-first desktop development workspace. Phase 2 adds persistent project management and an offline-capable code studio while preserving the Phase 1 dashboard.
+NOVA LAB is an early-stage, local-first desktop development workspace. Phase 3 adds an AI workspace, provider adapters, serialized agent tasks, opt-in project context, local Ollama controls, CLI integrations, and approval-gated AI file proposals while preserving Phases 1 and 2.
 
 ## Phase 2 features
 
@@ -14,6 +14,19 @@ NOVA LAB is an early-stage, local-first desktop development workspace. Phase 2 a
 - Integrated command terminal with an exact-command approval dialog and persisted execution logs.
 - Persistent theme preference, project briefs, and per-project editor tab/selection state.
 - Monaco loads only when Code Studio opens. Its bundled worker and language assets work without a network connection.
+
+## Phase 3 AI engine
+
+- Four persistent role profiles: Google Antigravity, Claude, DeepSeek, and ChatGPT. These names are roles, not bundled model access; configure each with a supported provider, model, and account credentials or local service.
+- Real OpenAI Responses, Anthropic Messages, DeepSeek/OpenAI-compatible chat-completions, Gemini, and Ollama adapters. Cloud provider access may require separate paid API usage. API keys are encrypted through Electron `safeStorage`; keys are not returned to the renderer.
+- Connection indicators become connected only after an actual provider test. Cloud tests for HTTP providers query model metadata; CLI providers require a user-approved small real request. Tests in this repository use mocked HTTP and do not require provider credentials.
+- Project conversations, messages, tasks, task events, agent profiles, provider configuration, project memory, approval records, and execution logs persist in SQLite migrations without replacing existing workspace data.
+- Context sharing is off by default. The user selects files and confirms sharing; `.env`, key/certificate files, common secret values, generated folders, and oversized files are excluded. Approved project memory is only included with that opt-in.
+- AI code suggestions in Code Studio are shown as a preview. Applying a suggestion requires a native approval dialog and creates a file recovery snapshot first.
+- Ollama status/model list, model pull progress, unload, and confirmed removal use the local Ollama API. Google Antigravity (`agy`) and OpenCode are optional official CLI integrations; they are detected on PATH and run without a shell through an explicit project working directory.
+- Multi-agent requests run sequentially with a queue limit of one to reduce conflicting edits and memory use. AI providers do not write files or run terminal commands through the conversation path.
+
+See [provider setup](docs/AI_PROVIDERS.md), [Ollama setup](docs/OLLAMA_SETUP.md), [security model](docs/SECURITY.md), and the [Phase 3 report](docs/PHASE_3_REPORT.md).
 
 ## Requirements
 
@@ -50,9 +63,9 @@ The output is written to `release/`. This command has not been executed in the c
 
 The renderer has no Node integration and uses a frozen preload API. Terminal commands run with the current user's OS permissions after a native per-command approval dialog; approval does not create an OS sandbox. File backups cover existing files before editor saves, not files changed by external commands. See [architecture](docs/ARCHITECTURE.md) and [testing report](docs/TESTING.md) for details.
 
-## Roadmap
+## Current limitations
 
-AI providers, Ollama, OpenCode, diagnostics, Expo/Android workflows, GitHub features inside NOVA LAB, and other roadmap modules are still planned for later phases.
+Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. This release does not provide autonomous multi-file agent edits, terminal execution from the AI engine, token-cost reporting, or Windows runtime verification. The Windows installer is configured but was not built in this Android/Linux ARM64 environment.
 
 ## License
 
