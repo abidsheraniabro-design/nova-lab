@@ -4,9 +4,9 @@
 
 - `pnpm build` — passed.
 - `pnpm lint` — passed with no warnings.
-- `pnpm test` — 12 test files passed and 1 platform-specific host-shell integration test skipped on Android; 74 tests passed and 1 skipped. New tests cover copy and Git-worktree workspaces, subdirectory fallback to copy, per-item change capture and line diffs, deletion capture, apply-with-backup, startup cleanup, path traversal/Git-metadata rejection, workspace prompts, and migration 7 persistence/cascade.
+- `pnpm test` — 13 test files passed on Windows (75 tests, including the PowerShell host-shell integration test); on the Android/Linux ARM64 host, 12 test files passed and 1 skipped (74 passed, 1 skipped). New tests cover copy and Git-worktree workspaces, subdirectory fallback to copy, per-item change capture and line diffs, deletion capture, apply-with-backup, startup cleanup, path traversal/Git-metadata rejection, CRLF-only/timestamp-only filtering, workspace prompts, and migration 7 persistence/cascade.
 - `node --check` — passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/database.cjs`, `electron/team-workflow.cjs`, `electron/agent-roster.cjs`, and `electron/agent-workspaces.cjs`.
-- Windows CI verification is recorded in [RELEASE_REPORT.md](RELEASE_REPORT.md) once the release workflow completes.
+- Windows x64 GitHub Actions run `50810515072` (branch) and tag run `50810535023` (v0.2.1) — build, lint, 75 tests across 13 files, NSIS/portable packaging, installer smoke test, SHA256 verification, and release asset download/checksum checks all passed. See [RELEASE_REPORT.md](RELEASE_REPORT.md).
 - Real provider credentials and Windows Electron GUI click-through were not available in this environment; the real manager-team flow with live CLI/API accounts and an interactive Apply-to-project review still require user-side verification.
 
 ## v0.2.0 Manager AI team verification
