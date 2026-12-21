@@ -5,7 +5,7 @@ Branch base: verified Phase 3 commit `26e8e5a9ad750f15c0e918004be88357d12c5f48`.
 ## Implemented
 
 - SQLite migration 3 for builder, terminal, environment, Android build, preview, and opt-in hardware history/settings records.
-- Lazy-loaded visual screen builder with project persistence, component library, edit properties, reorder, duplicate/delete, undo/redo, React/React Native source generation, and approval-gated source export with backup.
+- Lazy-loaded visual screen builder with project persistence, nested group drag-and-drop, recursive layers, pointer resize handles, dimensions/spacing, edit properties, reorder, duplicate/delete, undo/redo, React/React Native source generation, and approval-gated source export with backup.
 - Prompt-to-screen request through the configured Phase 3 AI profile; generated JSON is validated and stored as visual components.
 - Actual project web dev-script preview, with output stream and explicit command approval.
 - ADB discovery, authorized/unauthorized status, metadata probes, TCP connect, APK install, logcat, ADB restart, and confirmed package uninstall.
@@ -18,7 +18,7 @@ Branch base: verified Phase 3 commit `26e8e5a9ad750f15c0e918004be88357d12c5f48`.
 
 ## Known implementation limits
 
-- This is a real first slice, not the full acceptance list. The builder uses a fixed component catalog and flat/reorderable layers; it does not yet provide robust nested drag-resize, true group/ungroup, navigation runtime, real image asset binding, or a full React Native project scaffold. Generated components need integration into an existing app. React Native source generation is text/code output and is not executed in NOVA LAB's preview.
+- This is a real first slice, not the full acceptance list. The builder uses a fixed component catalog and supports nesting by dropping components into container-like nodes. Reusable component definitions, navigation runtime, real image asset binding, responsive breakpoints, and a full React Native project scaffold remain incomplete. Generated components need integration into an existing app. React Native source generation is text/code output and is not executed in NOVA LAB's preview. Pointer resizing is implemented but has not received Windows GUI interaction testing.
 - Prompt-to-App generates one screen's component schema, not a full app plan, app navigation, backend/database architecture, tests, multi-file patches, or automatic check/fix cycle. An actual configured Phase 3 provider is required; no fake answer is substituted.
 - Embedded preview starts a real `pnpm dev`/`npm run dev` script. It does not ensure a script exists, and native app/Expo preview is not implemented. The user can inspect process output and stop the server.
 - WSL service calls could not be tested on Windows here. WSL installation may invoke Windows' own privilege flow. Persistent PowerShell shell state and Windows packaging are now tested by GitHub Actions. Terminal sessions do not allocate a PTY and cannot restore a process after app restart. Package size estimation, apt GUI management and Linux package history UI are unavailable.

@@ -4,7 +4,7 @@ NOVA LAB is an early-stage development workspace and does not meet the entire fi
 
 - AI collaboration is sequential in one conversation. There is no team-leader recommendation engine, per-agent worktree/branch isolation, automatic code integration, or conflict-aware merge flow.
 - Prompt-to-App creates a structured screen schema, not a complete multi-screen project or backend. Screenshot-to-code and automatic dependency installation are not implemented.
-- Visual Builder currently has a limited flat component model; nested groups, robust drag/resize, reusable components and screen navigation are incomplete.
+- Visual Builder now supports nested container groups via drag and drop, a recursive layer tree, pointer resizing, and generated spacing/dimension styles. Reusable component definitions, navigation routing between screens, responsive breakpoint rules, and Windows GUI interaction testing remain incomplete.
 - Preview runs an existing web dev script. It does not manage Expo Go, React Native native preview or EAS builds.
 - Terminal sessions persist as live PowerShell, Command Prompt, Bash, or WSL shell processes and are project-scoped. Output/history are bounded and common credential assignments are redacted before SQLite persistence. App restart interrupts a live shell; “resume” opens a new shell rather than restoring the process. There is no PTY, so full-screen TUI programs are not supported. Secret environment variables are not exposed as a dedicated secure session feature.
 - Android tools are detected but not installed/configured by a SDK Manager. Gradle builds use an existing wrapper. Signing setup, reliable APK signature checks, device launch and EAS build integration are not implemented.

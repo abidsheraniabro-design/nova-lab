@@ -1,0 +1,7 @@
+.canvas-node{position:relative;box-sizing:border-box;min-width:48px;min-height:40px;max-width:100%;touch-action:pan-x pan-y}
+.canvas-node-group{display:block;min-height:72px;overflow:visible;border:1px dashed #b9b5d8}
+.canvas-node-label{display:block;min-height:18px;overflow-wrap:anywhere}
+.canvas-node-children{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-height:30px;margin-top:8px;padding:5px;border:1px dashed #d8d5e7;border-radius:8px}
+.canvas-drop-hint{display:block;margin-top:8px;color:#9895a8;font-size:10px;text-align:center;pointer-events:none}
+.canvas-resize-handle{position:absolute;right:1px;bottom:1px;width:15px;height:15px;padding:0;border:0;border-right:3px solid #7559ed;border-bottom:3px solid #7559ed;border-radius:0 0 3px 0;background:transparent;cursor:nwse-resize;touch-action:none}
+.builder-layer-group{min-width:0}.builder-layer-group .layer-row{box-sizing:border-box}

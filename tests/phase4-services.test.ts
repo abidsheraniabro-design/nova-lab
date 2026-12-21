@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest'
 import ts from 'typescript'
-import {commandRequiresApproval,createHardwareSampler,designReducer,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseTerminalExit,parseWslList,parseWslOnline,redactTerminalLog,terminalCommandFrame,terminalSessionSpec} from '../electron/phase4-services.cjs'
+import {commandRequiresApproval,createHardwareSampler,designReducer,generateScreenCode,hasApkZipSignature,parseAdbDevices,parseNvidiaSmi,parseTerminalExit,parseWslList,parseWslOnline,redactTerminalLog,terminalCommandFrame,terminalSessionSpec,validateDesignTree} from '../electron/phase4-services.cjs'
 
 describe('Phase 4 platform adapters',()=>{
  it('parses actual WSL distribution rows, online names, and default marker',()=>{
@@ -61,6 +61,17 @@ describe('Visual Builder model',()=>{
   expect(moved.components[0].props.label).toBe('Next');expect(moved.components[0].position).toBe(3)
   expect(designReducer(moved,{type:'delete',id:'n'}).components).toEqual([])
  })
+ it('supports nested groups and rejects cycles or non-container parents',()=>{
+  const state={id:'s',name:'Home',width:390,height:844,components:[]}
+  const group=designReducer(state,{type:'add',component:{id:'group',type:'container',parentId:null,position:0,props:{}}})
+  const nested=designReducer(group,{type:'add',parentId:'group',component:{id:'child',type:'text',parentId:'group',position:0,props:{text:'Child'}}})
+  const nestedGroup=designReducer(nested,{type:'add',parentId:'child',component:{id:'invalid',type:'text',parentId:'child',position:0,props:{}}})
+  expect(nested.components[1].parentId).toBe('group');expect(nestedGroup).toBe(nested)
+  expect(designReducer(nested,{type:'move',id:'group',parentId:'child',position:0})).toBe(nested)
+  expect(validateDesignTree(nested.components)).toBe(true)
+  expect(()=>validateDesignTree([{id:'a',type:'container',parentId:'b'},{id:'b',type:'container',parentId:'a'}])).toThrow(/cycle/)
+  expect(designReducer(nested,{type:'delete',id:'group'}).components).toEqual([])
+ })
  it('generates editable React and React Native source from saved components',()=>{
   const screen={name:'Ride Home',background:'#fff'},components=[{id:'a',type:'text',parentId:null,position:0,props:{text:'Book a ride'}},{id:'b',type:'button',parentId:null,position:1,props:{label:'Continue'}}]
   const react=generateScreenCode(screen,components,'react'),native=generateScreenCode(screen,components,'react-native')
@@ -69,4 +80,5 @@ describe('Visual Builder model',()=>{
   expect(ts.transpileModule(react,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).diagnostics).toEqual([])
   expect(ts.transpileModule(native,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).diagnostics).toEqual([])
  })
+ it('generates nested group children and spacing as editable framework source',()=>{const code=generateScreenCode({name:'Nested'},[{id:'group',type:'container',parentId:null,position:0,props:{padding:12,gap:6}},{id:'child',type:'text',parentId:'group',position:0,props:{text:'Inside',margin:4,width:160}}],'react');expect(code).toContain('<div');expect(code).toContain('<p');expect(code.indexOf('<p')).toBeGreaterThan(code.indexOf('<div'));expect(code).toContain('gap: 6');expect(code).toContain('margin: 4');expect(code).toContain('width: 160')})
 })

@@ -31,7 +31,7 @@ See [provider setup](docs/AI_PROVIDERS.md), [Ollama setup](docs/OLLAMA_SETUP.md)
 
 ## Phase 4 workspaces
 
-- Visual Builder stores screens and component trees in SQLite, supports a component library, property editing, ordering, duplicate/delete, undo/redo, React and React Native source generation, and a native approval prompt before saving generated source.
+- Visual Builder stores screens and nested component groups in SQLite, supports drag/drop into groups, recursive layer browsing, pointer resize handles, dimension/spacing controls, ordering, duplicate/delete, undo/redo, React and React Native source generation, and a native approval prompt before saving generated source. Reusable component definitions, screen navigation, responsive breakpoints, and Windows GUI interaction verification remain outstanding.
 - Prompt to App asks a configured Phase 3 agent for one structured screen schema; returned JSON is validated into editable components. It does not yet create a complete multi-screen production app or run generated app tests.
 - Live Preview starts the selected project's actual `pnpm dev` or `npm run dev` process with a native approval prompt and displays localhost in an iframe. React Native/Expo QR preview is not included.
 - Android Device Manager calls a locally installed ADB, lists authorized/unauthorized devices, reads model/version/resolution when permitted, supports TCP connect, install, logcat, restart, and confirmed uninstall. Wireless pairing UI and ADB/SDK installation are not included.

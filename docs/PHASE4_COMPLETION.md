@@ -21,7 +21,8 @@ Status snapshot for the final integration branch. This is a verification checkli
 - [x] Project-scoped persistent shell sessions, multiple tabs, streamed output, per-command approvals and interrupt status on restart are implemented. A restarted process cannot be restored; resume starts a new shell. Secure secret environment variables and PTY/TUI support remain unavailable.
 - [ ] Android SDK Manager, signing configuration UI, EAS auth/build flows, APK signature verification and native Expo preview are not implemented.
 - [ ] Full multi-screen Prompt-to-App generation, backend/database/test generation and dependency install orchestration are not implemented.
-- [ ] Visual builder nested grouping, robust drag-resize, reusable component library and navigation runtime are incomplete.
+- [x] Visual builder supports nested groups, drag and drop, resize handles, dimensions, spacing and recursive layer display/code output.
+- [ ] Reusable component definitions, screen navigation runtime and responsive breakpoint rules remain incomplete.
 - [ ] Worktree-based independent AI collaboration, leader recommendation, merge integration and conflict handling are not implemented.
 - [ ] Screenshot-to-code, GitHub repository/PR/release management UI, game engine workflows and broad dependency catalog are not implemented.
 - [ ] Windows first-run setup wizard and upgrade-preservation test are not implemented.
