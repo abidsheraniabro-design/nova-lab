@@ -12,6 +12,7 @@ NOVA LAB is an early-stage, local-first desktop development workspace. Phase 3 a
 - Locally bundled Monaco editor with tabs, language highlighting, search, Ctrl+S, and debounced auto-save.
 - Backups of existing files before editor writes, with a recovery screen and 20-snapshot per-project retention.
 - Integrated command terminal with an exact-command approval dialog and persisted execution logs.
+- Project-scoped persistent shell sessions for Windows PowerShell, Command Prompt, WSL, and native Linux Bash. Every command requires approval; session output is streamed and local command history is bounded and redacted. App restart interrupts shells; resume opens a new session. Full-screen TUI apps are unsupported because there is no PTY.
 - Persistent theme preference, project briefs, and per-project editor tab/selection state.
 - Monaco loads only when Code Studio opens. Its bundled worker and language assets work without a network connection.
 
@@ -43,7 +44,7 @@ Phase 4 support limits and platform testing are documented in [Phase 4 report](d
 
 ## Windows release workflow
 
-The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. Pushing a `v*` tag also publishes and downloads back the GitHub Release assets for checksum verification. Until that workflow succeeds for a tag, no Windows installer or release should be considered available. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
+The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.1.1 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.1.1) includes a setup installer and portable app; its tag workflow downloaded the public assets and verified their checksums. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
 
 Fresh installs open the AI workspace. A local project can be created without configuring a provider; cloud agents remain unavailable until an official provider connection test succeeds. ChatGPT subscriptions do not include OpenAI API billing, and third-party CLI access depends on the provider's official supported workflow.
 
@@ -51,7 +52,7 @@ Fresh installs open the AI workspace. A local project can be created without con
 
 - Node.js 22 or newer.
 - pnpm.
-- Windows 11 x64 to run the intended desktop application and produce its installer. Source checks here run on Android/Linux ARM64; Windows runtime and NSIS packaging are not verified in this environment.
+- Windows 11 x64 to run the intended desktop application. GitHub Actions provides Windows x64 build, test, and basic installer smoke coverage; screen-by-screen GUI and user-data upgrade behavior have not been tested on a physical laptop.
 
 ## Development
 
@@ -76,7 +77,7 @@ On Windows x64, build the NSIS setup file with:
 pnpm desktop:win
 ```
 
-The output is written to `release/`. This command has not been executed in the current Android/Linux environment.
+The output is written to `release/`. The published Windows build was produced and smoke-tested by GitHub Actions; this local Android/Linux environment cannot execute the Windows builder.
 
 ## Security and storage notes
 
@@ -84,7 +85,7 @@ The renderer has no Node integration and uses a frozen preload API. Terminal com
 
 ## Current limitations
 
-Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. This release does not provide autonomous multi-file agent edits, terminal execution from the AI engine, token-cost reporting, or Windows runtime verification. The Windows installer is configured but was not built in this Android/Linux ARM64 environment.
+Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. The full master scope remains incomplete: autonomous multi-file agent edits, complete multi-screen prompt-to-app generation, Android SDK/EAS workflows, full visual-builder requirements, GPU telemetry beyond NVIDIA, and physical-device Windows GUI/upgrade verification are not delivered. See [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## License
 
