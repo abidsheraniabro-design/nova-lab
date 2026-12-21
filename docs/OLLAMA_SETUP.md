@@ -8,4 +8,6 @@ For an 8 GB RAM computer, use one small quantized coding model at a time. The ap
 
 Offline chat works when the Ollama service and chosen model are already installed locally. Model pulls require network access. NOVA LAB does not install Ollama or fabricate a model-ready status when its API is unreachable.
 
+Before each Ollama chat request, NOVA LAB shows an on-demand resource confirmation. It includes RAM only if RAM monitoring permission is enabled, GPU/VRAM only if GPU permission is enabled and NVIDIA telemetry is available, and model file size only when Ollama returns it. Model file size is not treated as a RAM requirement. The user can cancel before inference begins.
+
 References: [Ollama API](https://docs.ollama.com/api), [streaming](https://docs.ollama.com/capabilities/streaming), [model pull API](https://docs.ollama.com/api/pull).

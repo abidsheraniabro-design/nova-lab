@@ -19,7 +19,8 @@ describe('local SQLite persistence',()=>{
   expect(value(previous,'SELECT name FROM projects WHERE id=?',['kept'])?.name).toBe('Phase 2')
   expect(value(previous,'SELECT value FROM settings WHERE key=?',['theme'])?.value).toBe('"light"')
   expect(value(previous,"SELECT name FROM sqlite_master WHERE type='table' AND name='ai_tasks'")?.name).toBe('ai_tasks')
-  expect(value(previous,'SELECT COUNT(*) AS count FROM schema_migrations')?.count).toBe(2)
+  expect(value(previous,'SELECT COUNT(*) AS count FROM schema_migrations')?.count).toBe(3)
+  expect(value(previous,"SELECT name FROM sqlite_master WHERE type='table' AND name='visual_builder_components'")?.name).toBe('visual_builder_components')
   previous.close()
  })
  it('creates the schema and persists workspace settings after export and reopen',()=>{

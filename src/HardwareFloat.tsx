@@ -1,0 +1,10 @@
+import { useEffect, useState } from 'react'
+import { Activity, Cpu, HardDrive, MemoryStick, X } from 'lucide-react'
+
+export function HardwareFloat(){
+ const [sample,setSample]=useState<NovaHardwareSample|null>(null)
+ useEffect(()=>{let active=true,timer:ReturnType<typeof setInterval>|undefined;const poll=async()=>{try{const value=await window.nova.phase4.hardware.sample();if(active)setSample(value)}catch{}};void poll();void window.nova.phase4.hardware.settings().then(settings=>{if(active)timer=setInterval(()=>void poll(),Math.max(2000,Number(settings.intervalMs)||5000))});return()=>{active=false;if(timer)clearInterval(timer)}},[])
+ const used=(value:number|null|undefined,total:number|null|undefined)=>value==null||total==null?'Not Available':`${(value/1024**3).toFixed(1)} / ${(total/1024**3).toFixed(1)} GB`
+ const meter=(name:string,value:number|null|undefined,detail:string,Icon:typeof Cpu)=><div className="hwf-meter"><Icon size={14}/><span><b>{name}</b><small>{value==null?'Not Available':`${value.toFixed(0)}%`} · {detail}</small></span>{value!=null&&<i><em style={{width:`${Math.min(100,Math.max(0,value))}%`}}/></i>}</div>
+ return <main className="hardware-float"><header><span><Activity size={15}/> NOVA LAB · LIVE RESOURCES</span><button title="Hide meter" onClick={()=>void window.nova.phase4.hardware.hideFloat()}><X size={15}/></button></header>{meter('CPU',sample?.cpu?.percent??null,sample?.cpu?`${sample.cpu.cores} logical cores`:'Waiting for second sample',Cpu)}{meter('RAM',sample?.ram?sample.ram.usedBytes/sample.ram.totalBytes*100:null,used(sample?.ram?.usedBytes,sample?.ram?.totalBytes),MemoryStick)}{meter('GPU',sample?.gpu?.percent??null,sample?.gpu?.name||'Not Available',Activity)}{meter('VRAM',sample?.gpu?sample.gpu.vramUsedBytes/sample.gpu.vramTotalBytes*100:null,used(sample?.gpu?.vramUsedBytes,sample?.gpu?.vramTotalBytes),MemoryStick)}{meter('DISK',sample?.disk?sample.disk.usedBytes/sample.disk.totalBytes*100:null,used(sample?.disk?.usedBytes,sample?.disk?.totalBytes),HardDrive)}<footer>{sample?`Updated ${new Date(sample.capturedAt).toLocaleTimeString()}`:'Waiting for permissions and sensor data'}</footer></main>
+}

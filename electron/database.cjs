@@ -21,6 +21,26 @@ const MIGRATION_2 = [
   'CREATE INDEX IF NOT EXISTS idx_ai_task_events_task_created ON ai_task_events(task_id,created_at)',
   'CREATE INDEX IF NOT EXISTS idx_ai_memory_project_updated ON project_memory(project_id,updated_at DESC)',
 ]
+const MIGRATION_3 = [
+  'CREATE TABLE IF NOT EXISTS hardware_monitor_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS hardware_permission_settings (metric TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS hardware_usage_history (id TEXT PRIMARY KEY, captured_at TEXT NOT NULL, cpu_percent REAL, ram_used_bytes INTEGER, ram_total_bytes INTEGER, disk_used_bytes INTEGER, disk_total_bytes INTEGER, gpu_name TEXT, gpu_percent REAL, vram_used_bytes INTEGER, vram_total_bytes INTEGER)',
+  'CREATE INDEX IF NOT EXISTS idx_hardware_history_captured ON hardware_usage_history(captured_at DESC)',
+  'CREATE TABLE IF NOT EXISTS linux_environments (id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT, state TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS linux_terminal_sessions (id TEXT PRIMARY KEY, project_id TEXT, distro TEXT NOT NULL, shell TEXT NOT NULL, cwd TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS linux_command_history (id TEXT PRIMARY KEY, session_id TEXT, distro TEXT NOT NULL, cwd TEXT NOT NULL, command TEXT NOT NULL, exit_code INTEGER, output TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS idx_linux_history_created ON linux_command_history(created_at DESC)',
+  'CREATE TABLE IF NOT EXISTS linux_package_history (id TEXT PRIMARY KEY, distro TEXT NOT NULL, manager TEXT NOT NULL, operation TEXT NOT NULL, command TEXT NOT NULL, status TEXT NOT NULL, output TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS android_devices (serial TEXT PRIMARY KEY, model TEXT, android_version TEXT, resolution TEXT, state TEXT NOT NULL, last_seen_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS android_build_history (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, variant TEXT NOT NULL, status TEXT NOT NULL, command TEXT NOT NULL, output_path TEXT, output TEXT NOT NULL DEFAULT "", duration_ms INTEGER, created_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE INDEX IF NOT EXISTS idx_android_builds_project_created ON android_build_history(project_id,created_at DESC)',
+  'CREATE TABLE IF NOT EXISTS visual_builder_projects (project_id TEXT PRIMARY KEY, framework TEXT NOT NULL DEFAULT "react", active_screen_id TEXT, updated_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE TABLE IF NOT EXISTS visual_builder_screens (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, width INTEGER NOT NULL DEFAULT 390, height INTEGER NOT NULL DEFAULT 844, created_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE TABLE IF NOT EXISTS visual_builder_components (id TEXT PRIMARY KEY, screen_id TEXT NOT NULL, parent_id TEXT, component_type TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, props_json TEXT NOT NULL DEFAULT "{}", FOREIGN KEY(screen_id) REFERENCES visual_builder_screens(id) ON DELETE CASCADE, FOREIGN KEY(parent_id) REFERENCES visual_builder_components(id) ON DELETE CASCADE)',
+  'CREATE INDEX IF NOT EXISTS idx_visual_components_screen_order ON visual_builder_components(screen_id,position)',
+  'CREATE TABLE IF NOT EXISTS preview_sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, command TEXT NOT NULL, url TEXT, status TEXT NOT NULL, output TEXT NOT NULL DEFAULT "", started_at TEXT NOT NULL, stopped_at TEXT, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE TABLE IF NOT EXISTS environment_installations (id TEXT PRIMARY KEY, name TEXT NOT NULL, component_type TEXT NOT NULL, version TEXT, install_path TEXT, status TEXT NOT NULL, source TEXT, checked_at TEXT NOT NULL)',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -29,5 +49,6 @@ function initializeSchema(database) {
   const apply=(version,statements)=>{if(versions.has(version))return;database.run('BEGIN IMMEDIATE');try{for(const statement of statements)database.run(statement);database.run('INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)',[version,new Date().toISOString()]);database.run('COMMIT')}catch(error){database.run('ROLLBACK');throw error}}
   apply(1,MIGRATION_1)
   apply(2,MIGRATION_2)
+  apply(3,MIGRATION_3)
 }
 module.exports={initializeSchema}

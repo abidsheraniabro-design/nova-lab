@@ -28,6 +28,19 @@ NOVA LAB is an early-stage, local-first desktop development workspace. Phase 3 a
 
 See [provider setup](docs/AI_PROVIDERS.md), [Ollama setup](docs/OLLAMA_SETUP.md), [security model](docs/SECURITY.md), and the [Phase 3 report](docs/PHASE_3_REPORT.md).
 
+## Phase 4 workspaces
+
+- Visual Builder stores screens and component trees in SQLite, supports a component library, property editing, ordering, duplicate/delete, undo/redo, React and React Native source generation, and a native approval prompt before saving generated source.
+- Prompt to App asks a configured Phase 3 agent for one structured screen schema; returned JSON is validated into editable components. It does not yet create a complete multi-screen production app or run generated app tests.
+- Live Preview starts the selected project's actual `pnpm dev` or `npm run dev` process with a native approval prompt and displays localhost in an iframe. React Native/Expo QR preview is not included.
+- Android Device Manager calls a locally installed ADB, lists authorized/unauthorized devices, reads model/version/resolution when permitted, supports TCP connect, install, logcat, restart, and confirmed uninstall. Wireless pairing UI and ADB/SDK installation are not included.
+- APK Builder runs an existing project's Gradle wrapper after approval and marks success only if Gradle exits successfully and a ZIP/APK signature header exists at the expected output path.
+- Linux Terminal uses actual WSL2 on Windows and explicitly reports WSL as unsupported on non-Windows. On Linux hosts it uses the host bash. Each command shows a native approval dialog; elevated/destructive patterns are called out. WSL distro install/unregister uses WSL's CLI and explicit confirmation.
+- Hardware Monitor samples OS CPU, RAM, and storage telemetry only when enabled. On Windows, NVIDIA GPU/VRAM/temperature data is read from `nvidia-smi` when present. Unsupported GPU/fan data shows unavailable. The floating meter is a separate NOVA LAB window.
+- Environment detection queries local executables. On Windows, a small WinGet catalog supports install/update/uninstall with native approval. WinGet is responsible for repository manifests and signatures. NOVA LAB does not report exact download/install sizes because the current query does not return trustworthy exact sizes.
+
+Phase 4 support limits and platform testing are documented in [Phase 4 report](docs/PHASE_4_REPORT.md).
+
 ## Requirements
 
 - Node.js 22 or newer.
