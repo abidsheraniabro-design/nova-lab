@@ -1,3 +1,9 @@
+# NOVA LAB v0.1.4 — Builder reliability update
+
+This source update fixes nested visual builder operations: group deletion is recursive, group duplication preserves nested children, and invalid cyclic moves are rejected. Automated tests cover these cases. It also records the verified v0.1.3 Windows release asset details in `docs/RELEASE_REPORT.md`.
+
+The latest published Windows installer at the time of this source update remains v0.1.3. A new installer requires the v0.1.4 Windows tag workflow to pass before it is considered released.
+
 # NOVA LAB v0.1.3 — Windows x64 Release
 
 This release adds an explainable AI team leader recommendation in the shared project chat. The local heuristic uses task wording, project file extensions, saved agent roles and instructions, and actual provider connection state. The user chooses the leader; requests remain sequential. The recommendation does not measure model quality or create isolated branches/worktrees. Terminal, build, file write, and device operations remain separate NOVA LAB workflows with their own approvals.

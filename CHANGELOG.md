@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4 — nested visual builder operations
+
+- Deleting a visual builder group now removes all descendants, including deeply nested components.
+- Duplicating a group copies the full subtree with fresh IDs and correct parent links.
+- Moving a group below one of its descendants is rejected, and sibling positions are normalized.
+- Adds automated regression tests for nested delete, duplicate, and move behavior.
+- Updates the v0.1.3 Windows release report with verified public asset links, sizes, checksums, and workflow results.
+
 ## 0.1.3 — AI team leader recommendation
 
 - Adds a local heuristic that recommends a connected, enabled team leader using the request, project file extensions, and saved agent roles/instructions.
