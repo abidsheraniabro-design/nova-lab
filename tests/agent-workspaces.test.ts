@@ -51,7 +51,7 @@ async function makeGitProject(files: Record<string, string>) {
 }
 
 async function read(root: string, relative: string) {
-  return fs.readFile(path.join(root, ...relative.split('/')), 'utf8')
+  return (await fs.readFile(path.join(root, ...relative.split('/')), 'utf8')).replaceAll('\r\n', '\n')
 }
 
 afterEach(async () => {
@@ -99,11 +99,12 @@ describe('isolated agent workspaces', () => {
     // The project itself is untouched while work runs in the workspace.
     expect(await read(project, 'src/app.js')).toBe('console.log("hello")\n')
 
+    const realProject = await fs.realpath(project)
     const backups: string[] = []
     const result = await applyChanges({
       projectRoot: project,
       files: first.files,
-      backup: async (target: string) => { backups.push(path.relative(project, target).replaceAll(path.sep, '/')) },
+      backup: async (target: string) => { backups.push(path.relative(realProject, target).replaceAll(path.sep, '/')) },
     })
     expect(result.applied).toEqual(['src/app.js', 'src/new-file.js'])
     expect(await read(project, 'src/app.js')).toBe('console.log("hello team")\nconsole.log("isolated")\n')
@@ -233,6 +234,16 @@ describe('workspace change safety and diffing', () => {
       baseline: new Map([['keep.txt', 'same\n'], ['edit.txt', 'after, longer content\n']]),
     })
     expect(touched.files).toEqual([])
+
+    // Line-ending-only differences (CRLF vs LF) are not real edits either.
+    await fs.writeFile(path.join(workspace.dir, 'keep.txt'), 'same\r\n')
+    const crlf = await captureChanges({
+      workspaceDir: workspace.dir,
+      projectRoot: project,
+      previous: third,
+      baseline: new Map([['keep.txt', 'same\n']]),
+    })
+    expect(crlf.files).toEqual([])
     await removeWorkspace({ projectRoot: workspace.projectRoot, dir: workspace.dir, mode: workspace.mode })
   })
 

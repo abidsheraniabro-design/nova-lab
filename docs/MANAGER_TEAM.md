@@ -44,7 +44,7 @@ After each work item completes, NOVA LAB snapshots the workspace and compares it
 - file contents and a bounded line diff for review;
 - limits: up to 40 files, 512 KB per file, and 4 MB per item. Larger, binary, or excess files are flagged as truncated and are never auto-applied.
 
-Timestamp-only changes with identical bytes are ignored. Workspace directories are removed when the run completes, is cancelled, or on the next launch after a crash; captured changes remain in SQLite so they can still be reviewed and applied later.
+Timestamp-only changes with identical bytes and line-ending-only changes (CRLF vs LF) are ignored. Workspace directories are removed when the run completes, is cancelled, or on the next launch after a crash; captured changes remain in SQLite so they can still be reviewed and applied later.
 
 ## Reviewing results
 

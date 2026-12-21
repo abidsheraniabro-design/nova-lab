@@ -245,6 +245,12 @@ async function readProjectFile(projectRoot, relative) {
   }
 }
 
+// Line-ending-only differences (for example CRLF from a Windows Git checkout)
+// are not real file edits.
+function sameText(left, right) {
+  return String(left ?? '').replaceAll('\r\n', '\n') === String(right ?? '').replaceAll('\r\n', '\n')
+}
+
 async function captureChanges({ workspaceDir, projectRoot, previous, baseline, limits = LIMITS }) {
   const snapshot = await snapshotDirectory(workspaceDir, limits)
   const changes = diffSnapshots(previous, snapshot)
@@ -273,8 +279,8 @@ async function captureChanges({ workspaceDir, projectRoot, previous, baseline, l
       }
     }
     const before = baseline.has(change.path) ? baseline.get(change.path) : await readProjectFile(projectRoot, change.path)
-    if (!truncated && change.status === 'modified' && before === content) {
-      // Timestamp-only change: keep the baseline current but do not report it.
+    if (!truncated && change.status === 'modified' && sameText(before, content)) {
+      // Timestamp-only or line-ending-only change: keep the baseline current but do not report it.
       baseline.set(change.path, content)
       continue
     }
