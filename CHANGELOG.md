@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 — AI team leader recommendation
+
+- Adds a local heuristic that recommends a connected, enabled team leader using the request, project file extensions, and saved agent roles/instructions.
+- Keeps leader choice with the user and displays limitations for separate workspace, terminal, build, and device approval workflows.
+- Adds automated tests for task classification, project-language signals, custom profiles, unavailable providers, and tool limitations.
+
 ## 0.1.2 — Multi-screen builder and persisted screen appearance
 
 - Prompt-to-App accepts multiple screen schemas and exports a navigable React or React Native application source file.

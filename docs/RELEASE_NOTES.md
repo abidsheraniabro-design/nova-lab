@@ -1,7 +1,7 @@
-# NOVA LAB v0.1.2 — Windows x64 Release
+# NOVA LAB v0.1.3 — Windows x64 Release
 
-This update adds multi-screen Prompt-to-App design generation and navigable React or React Native source export. Screen background colors now persist in SQLite, with an additive migration that preserves existing projects. Generated source remains a review-and-approve operation.
+This release adds an explainable AI team leader recommendation in the shared project chat. The local heuristic uses task wording, project file extensions, saved agent roles and instructions, and actual provider connection state. The user chooses the leader; requests remain sequential. The recommendation does not measure model quality or create isolated branches/worktrees. Terminal, build, file write, and device operations remain separate NOVA LAB workflows with their own approvals.
 
 The release is built on a genuine Windows x64 GitHub Actions runner. CI runs Electron syntax validation, the production build, lint, automated tests, an NSIS install/start/uninstall smoke test, and SHA256 verification for the installer and portable executable.
 
-NOVA LAB is an early development workspace. The prompt flow generates screen schemas and a simple navigation shell; it does not generate a complete backend, database/API integrations, project dependencies, or automated app tests. Read `docs/KNOWN_LIMITATIONS.md` and `docs/INSTALLATION.md`. Provider requests require supported credentials and may incur provider charges. No paid AI service is required for the local automated test suite.
+NOVA LAB remains an early development workspace. Read `docs/KNOWN_LIMITATIONS.md` and `docs/INSTALLATION.md` for incomplete features and platform verification limits. Provider requests require supported credentials and may incur provider charges. No paid AI service is required for the local automated test suite.

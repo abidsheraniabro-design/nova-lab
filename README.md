@@ -25,7 +25,7 @@ NOVA LAB is an early-stage, local-first desktop development workspace. Phase 3 a
 - Context sharing is off by default. The user selects files and confirms sharing; `.env`, key/certificate files, common secret values, generated folders, and oversized files are excluded. Approved project memory is only included with that opt-in.
 - AI code suggestions in Code Studio are shown as a preview. Applying a suggestion requires a native approval dialog and creates a file recovery snapshot first.
 - Ollama status/model list, model pull progress, unload, and confirmed removal use the local Ollama API. Google Antigravity (`agy`) and OpenCode are optional official CLI integrations; they are detected on PATH and run without a shell through an explicit project working directory.
-- Multi-agent requests run sequentially with a queue limit of one to reduce conflicting edits and memory use. AI providers do not write files or run terminal commands through the conversation path.
+- Multi-agent requests run sequentially with a queue limit of one. The user selects a team leader; a local heuristic recommends among enabled profiles with verified provider connections using the request, project file extensions, and profile responsibilities. The recommendation explains why and calls out terminal/device actions that still use separate approval-based workflows. It does not measure model quality, decompose tasks, isolate agents in worktrees, or integrate/merge code. AI providers do not directly write files or run terminal commands through the conversation path.
 
 See [provider setup](docs/AI_PROVIDERS.md), [Ollama setup](docs/OLLAMA_SETUP.md), [security model](docs/SECURITY.md), and the [Phase 3 report](docs/PHASE_3_REPORT.md).
 
@@ -44,7 +44,7 @@ Phase 4 support limits and platform testing are documented in [Phase 4 report](d
 
 ## Windows release workflow
 
-The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.1.1 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.1.1) includes a setup installer and portable app; its tag workflow downloaded the public assets and verified their checksums. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
+The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.1.2 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.1.2) includes a setup installer and portable app; its tag workflow downloaded the public assets and verified their checksums. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
 
 Fresh installs open the AI workspace. A local project can be created without configuring a provider; cloud agents remain unavailable until an official provider connection test succeeds. ChatGPT subscriptions do not include OpenAI API billing, and third-party CLI access depends on the provider's official supported workflow.
 
