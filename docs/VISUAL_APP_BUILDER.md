@@ -4,7 +4,7 @@ Open **UI Designer** (Phase 4 **Visual Builder** tab), choose a project, and add
 
 ## Screens and navigation
 
-A project can contain up to 40 screens (each with up to 500 total components per save and a 32-level nesting limit). **Add screen** creates a new blank screen; the screen dropdown switches screens and remembers the active screen. Component positions, screen dimensions, backgrounds, framework (React or React Native / Expo), breakpoints, and reusable definitions persist per project in SQLite (migrations 3, 5, and 8).
+A project can contain up to 40 screens and 500 components in total per save (with a 32-level nesting limit). **Add screen** creates a new blank screen; the screen dropdown switches screens and remembers the active screen. Component positions, screen dimensions, backgrounds, framework (React or React Native / Expo), breakpoints, and reusable definitions persist per project in SQLite (migrations 3, 5, and 8).
 
 Select a **button** and choose **Navigate to** to target another screen. The generated app code maps screen IDs to indexes and passes `onNavigate={setActive}` to each screen; single-screen generation accepts an optional `onNavigate` prop only when a target resolves. Targets that no longer exist (or the current screen) are not linked.
 
