@@ -1,5 +1,14 @@
 # Phase 4 verification report
 
+## v0.2.1 Isolated agent workspaces verification
+
+- `pnpm build` — passed.
+- `pnpm lint` — passed with no warnings.
+- `pnpm test` — 12 test files passed and 1 platform-specific host-shell integration test skipped on Android; 74 tests passed and 1 skipped. New tests cover copy and Git-worktree workspaces, subdirectory fallback to copy, per-item change capture and line diffs, deletion capture, apply-with-backup, startup cleanup, path traversal/Git-metadata rejection, workspace prompts, and migration 7 persistence/cascade.
+- `node --check` — passed for `electron/main.cjs`, `electron/preload.cjs`, `electron/database.cjs`, `electron/team-workflow.cjs`, `electron/agent-roster.cjs`, and `electron/agent-workspaces.cjs`.
+- Windows CI verification is recorded in [RELEASE_REPORT.md](RELEASE_REPORT.md) once the release workflow completes.
+- Real provider credentials and Windows Electron GUI click-through were not available in this environment; the real manager-team flow with live CLI/API accounts and an interactive Apply-to-project review still require user-side verification.
+
 ## v0.2.0 Manager AI team verification
 
 - `pnpm build` — passed.

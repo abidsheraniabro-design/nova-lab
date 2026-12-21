@@ -2,7 +2,7 @@
 
 **New Generation Developers — Build Apps. Fix Bugs. Ship Anywhere.**
 
-NOVA LAB is an early-stage, local-first desktop development workspace. It includes project management, a Monaco code studio, a serialized AI engine, a visual app builder, Linux/WSL tooling, Android build helpers, and a 20-agent Manager AI team with reviewed results.
+NOVA LAB is an early-stage, local-first desktop development workspace. It includes project management, a Monaco code studio, a serialized AI engine, a visual app builder, Linux/WSL tooling, Android build helpers, and a 20-agent Manager AI team that works in isolated Git-worktree or copy workspaces with reviewable, approval-gated file results.
 
 ## Phase 2 features
 
@@ -52,9 +52,20 @@ Phase 4 support limits and platform testing are documented in [Phase 4 report](d
 
 See [manager team guide](docs/MANAGER_TEAM.md) and [known limitations](docs/KNOWN_LIMITATIONS.md).
 
+## Phase 6 Isolated agent workspaces
+
+- Every team run creates one isolated workspace outside the project folder: a detached Git worktree when the project root is a Git repository with commits, otherwise a filtered project copy (dependencies, build output, `.git`, and `.nova` are skipped).
+- The leader and all workers run with the workspace as their working directory. The project folder itself is not modified while the team works.
+- After each work item, NOVA LAB snapshots the workspace, attributes that item's added, modified, and deleted files to it, and stores a bounded line diff, file contents, and size limits in SQLite (migration 7). Changes larger than 512 KB, binary files, or more than 40 files per item are flagged instead of being silently applied.
+- Workspace directories are removed when the run finishes, is cancelled, or on next launch after a crash. Captured changes stay in SQLite for review.
+- Files are written to the project only after the result is **approved** and the user clicks **Apply to project** and confirms a dialog. Existing files are backed up first. Deleted files are removed. Applied results are locked from rejection.
+- CLI-backed agents (Antigravity, OpenCode) can read and edit files inside the workspace. API-only agents return text results and produce no file changes.
+
+See [manager team guide](docs/MANAGER_TEAM.md) and [known limitations](docs/KNOWN_LIMITATIONS.md).
+
 ## Windows release workflow
 
-The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.2.0 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.2.0) includes a setup installer and portable app; its tag workflow downloaded the public assets and verified their checksums. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
+The Windows x64 release pipeline runs on a genuine `windows-latest` GitHub Actions runner. It installs from the locked pnpm file, runs build/lint/tests, packages NSIS and portable EXEs, smoke-installs and starts the app, calculates SHA256 files, and uploads workflow artifacts. The published [v0.2.1 Windows release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.2.1) includes a setup installer and portable app; its tag workflow downloaded the public assets and verified their checksums. See [Windows build instructions](docs/BUILDING_WINDOWS.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [release report](docs/RELEASE_REPORT.md).
 
 Fresh user profiles show a local first-launch guide before the AI workspace. It reports operating-system, CPU, and RAM basics, links to provider setup and environment detection, and does not download tools automatically. Users can reopen it with the top-bar Setup button. A local project can be created without configuring a provider; cloud agents remain unavailable until an official provider connection test succeeds. ChatGPT subscriptions do not include OpenAI API billing, and third-party CLI access depends on the provider's official supported workflow.
 
@@ -95,7 +106,7 @@ The renderer has no Node integration and uses a frozen preload API. Terminal com
 
 ## Current limitations
 
-Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. The full master scope remains incomplete: autonomous multi-file agent edits, complete multi-screen prompt-to-app generation, Android SDK/EAS workflows, full visual-builder requirements, GPU telemetry beyond NVIDIA, and physical-device Windows GUI/upgrade verification are not delivered. See [known limitations](docs/KNOWN_LIMITATIONS.md).
+Provider code paths are exercised with mocked responses; real provider credentials and service accounts were not available for end-to-end verification. Antigravity/OpenCode require their separately installed CLI and configured accounts. Bug Doctor sends supplied diagnostics to a configured agent and displays its analysis; it does not claim fixes until a user applies a proposed change and independently runs verification. The full master scope remains incomplete: parallel multi-agent execution and automatic merge/conflict resolution, complete multi-screen prompt-to-app generation, Android SDK/EAS workflows, full visual-builder requirements, GPU telemetry beyond NVIDIA, and physical-device Windows GUI/upgrade verification are not delivered. See [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## License
 

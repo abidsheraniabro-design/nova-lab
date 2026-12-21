@@ -13,6 +13,7 @@ const { selectContext } = require('./project-context.cjs')
 const { TaskQueue } = require('./task-queue.cjs')
 const { TEAM_ROSTER } = require('./agent-roster.cjs')
 const teamWorkflow = require('./team-workflow.cjs')
+const agentWorkspaces = require('./agent-workspaces.cjs')
 const { checkCli, runCli } = require('./cli-adapters.cjs')
 const { createCredentialStore } = require('./credential-store.cjs')
 const phase4=require('./phase4-services.cjs')
@@ -101,6 +102,9 @@ async function initializeDatabase() {
   const interruptedAt=new Date().toISOString()
   database.run('UPDATE ai_team_items SET status=\'cancelled\',error=CASE WHEN status IN (\'queued\',\'running\') THEN \'Interrupted when NOVA LAB closed.\' ELSE error END,completed_at=COALESCE(completed_at,?) WHERE status IN (\'queued\',\'running\')',[interruptedAt])
   database.run('UPDATE ai_team_runs SET status=\'cancelled\',error=CASE WHEN status IN (\'queued\',\'planning\',\'running\') THEN \'Interrupted when NOVA LAB closed.\' ELSE error END,completed_at=COALESCE(completed_at,?) WHERE status IN (\'queued\',\'planning\',\'running\')',[interruptedAt])
+  const leftoverWorkspaces=rows('SELECT r.workspace_mode AS mode,r.workspace_root AS dir,p.root AS project_root FROM ai_team_runs r JOIN projects p ON p.id=r.project_id WHERE r.workspace_root<>\'\'')
+  await agentWorkspaces.cleanupWorkspaces({baseDir:agentWorkspaces.workspaceBaseDir(app.getPath('userData')),entries:leftoverWorkspaces})
+  database.run('UPDATE ai_team_runs SET workspace_status=\'cleaned\' WHERE workspace_root<>\'\'')
   saveDb()
   taskQueue=new TaskQueue({concurrency:1,onState:(id,status)=>{if(database){if(status==='running')run('UPDATE ai_tasks SET status=?,started_at=COALESCE(started_at,?) WHERE id=?',[status,new Date().toISOString(),id]);else run('UPDATE ai_tasks SET status=? WHERE id=?',[status,id])}for(const window of BrowserWindow.getAllWindows())window.webContents.send('ai:task-state',{id,status})}})
   syncBackgroundHardware()
@@ -219,12 +223,19 @@ ipcMain.handle('ai:cancel',(_,id)=>taskQueue.cancel(String(id)))
 const activeTeamRuns=new Map()
 function teamSenderOpen(sender){return Boolean(sender)&&(typeof sender.isDestroyed!=='function'||!sender.isDestroyed())}
 function emitTeamUpdate(sender,projectId,runId){if(!teamSenderOpen(sender))return;try{sender.send('ai:team-update',{projectId,runId})}catch{}}
-function teamItemDto(row){return{id:row.id,runId:row.run_id,position:row.position,workerAgentId:row.worker_agent_id,workerName:row.worker_name||row.worker_agent_id,title:row.title,description:row.description,status:row.status,approvalState:row.approval_state,autoApproved:Boolean(row.auto_approved),output:row.output,error:row.error,startedAt:row.started_at||null,completedAt:row.completed_at||null,decidedAt:row.decided_at||null}}
-function getTeamItems(runId){return dbRows('SELECT i.*,COALESCE(a.name,i.worker_agent_id) AS worker_name FROM ai_team_items i LEFT JOIN ai_agent_profiles a ON a.id=i.worker_agent_id WHERE i.run_id=? ORDER BY i.position',[runId]).map(teamItemDto)}
-function teamRunDto(row){return{id:row.id,projectId:row.project_id,leaderAgentId:row.leader_agent_id,leaderName:row.leader_name||row.leader_agent_id,request:row.request,summary:row.summary,autoApprove:Boolean(row.auto_approve),status:row.status,error:row.error,workerCount:row.worker_count,totalCapacity:row.total_capacity,plannedCount:row.planned_count,createdAt:row.created_at,completedAt:row.completed_at||null,items:getTeamItems(row.id)}}
+function teamItemDto(row,files=[]){return{id:row.id,runId:row.run_id,position:row.position,workerAgentId:row.worker_agent_id,workerName:row.worker_name||row.worker_agent_id,title:row.title,description:row.description,status:row.status,approvalState:row.approval_state,autoApproved:Boolean(row.auto_approved),output:row.output,error:row.error,startedAt:row.started_at||null,completedAt:row.completed_at||null,decidedAt:row.decided_at||null,changedFileCount:row.changed_file_count||0,changedFilesNote:row.changed_files_note||'',appliedAt:row.applied_at||null,files}}
+function getTeamItems(runId){
+ const items=dbRows('SELECT i.*,COALESCE(a.name,i.worker_agent_id) AS worker_name FROM ai_team_items i LEFT JOIN ai_agent_profiles a ON a.id=i.worker_agent_id WHERE i.run_id=? ORDER BY i.position',[runId])
+ if(!items.length)return[]
+ const grouped=new Map(items.map(item=>[item.id,[]]))
+ const placeholders=items.map(()=>'?').join(',')
+ for(const file of dbRows(`SELECT item_id,path,status,size,truncated FROM ai_team_item_files WHERE item_id IN (${placeholders}) ORDER BY path`,items.map(item=>item.id)))grouped.get(file.item_id)?.push({path:file.path,status:file.status,size:file.size,truncated:Boolean(file.truncated)})
+ return items.map(row=>teamItemDto(row,grouped.get(row.id)||[]))
+}
+function teamRunDto(row){return{id:row.id,projectId:row.project_id,leaderAgentId:row.leader_agent_id,leaderName:row.leader_name||row.leader_agent_id,request:row.request,summary:row.summary,autoApprove:Boolean(row.auto_approve),status:row.status,error:row.error,workerCount:row.worker_count,totalCapacity:row.total_capacity,plannedCount:row.planned_count,createdAt:row.created_at,completedAt:row.completed_at||null,workspaceMode:row.workspace_mode||'none',workspaceStatus:row.workspace_status||'',items:getTeamItems(row.id)}}
 function getTeamRunRow(runId){const row=dbRows('SELECT r.*,COALESCE(a.name,r.leader_agent_id) AS leader_name FROM ai_team_runs r LEFT JOIN ai_agent_profiles a ON a.id=r.leader_agent_id WHERE r.id=?',[runId])[0];if(!row)throw new Error('Team run not found.');return row}
 function getTeamRunDto(runId){return teamRunDto(getTeamRunRow(runId))}
-async function requestTeamAgent({project,agent,system,user,taskId,label,state}){
+async function requestTeamAgent({project,agent,system,user,taskId,label,state,cwd}){
  if(state?.cancelled)return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
  const provider=await providerForAgent(agent)
  if(state?.cancelled)return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
@@ -240,7 +251,7 @@ async function requestTeamAgent({project,agent,system,user,taskId,label,state}){
    return{ok:false,status:'cancelled',message:'Task cancelled before it started.'}
   }
   let answer
-  try{answer=await invokeAgent(provider,[{role:'system',content:system},{role:'user',content:user}],{cwd:project.root,signal})}catch(error){answer={status:'error',message:String(error?.message||error)}}
+  try{answer=await invokeAgent(provider,[{role:'system',content:system},{role:'user',content:user}],{cwd:cwd||project.root,signal})}catch(error){answer={status:'error',message:String(error?.message||error)}}
   const finishedAt=new Date().toISOString()
   if(answer.status!=='completed'){
    const status=answer.status==='cancelled'?'cancelled':'failed',message=String(answer.message||'Request failed.').slice(0,1000)
@@ -258,6 +269,7 @@ async function requestTeamAgent({project,agent,system,user,taskId,label,state}){
 }
 async function executeTeamRun({sender,runId,project,leader,workers,request,autoApprove,state}){
  const emit=()=>emitTeamUpdate(sender,project.id,runId),now=()=>new Date().toISOString()
+ let workspace=null
  try{
   run('UPDATE ai_team_runs SET status=? WHERE id=?',['planning',runId]);emit()
   const leaderPrompt=teamWorkflow.buildLeaderPrompt({request,leader,workers})
@@ -270,6 +282,13 @@ async function executeTeamRun({sender,runId,project,leader,workers,request,autoA
   }
   const plan=teamWorkflow.parseLeaderPlan(planResult.text,workers)
   const totalCapacity=Math.min(teamWorkflow.MAX_TEAM_TASKS,workers.reduce((sum,worker)=>sum+worker.capacity,0))
+  try{
+   workspace=await agentWorkspaces.createWorkspace({projectRoot:project.root,baseDir:agentWorkspaces.workspaceBaseDir(app.getPath('userData')),runId})
+   run('UPDATE ai_team_runs SET workspace_mode=?,workspace_root=?,workspace_status=? WHERE id=?',[workspace.mode,workspace.dir,'active',runId])
+  }catch(error){
+   const message=`An isolated workspace could not be created, so no work was delegated. ${String(error?.message||error)}`
+   run('UPDATE ai_team_runs SET status=?,error=?,completed_at=?,workspace_status=? WHERE id=?',['failed',message.slice(0,1000),now(),'failed',runId]);emit();return
+  }
   run('UPDATE ai_team_runs SET status=?,summary=?,planned_count=?,total_capacity=? WHERE id=?',['running',plan.summary||'',plan.items.length,totalCapacity,runId])
   const workerMap=new Map(workers.map(worker=>[worker.id,worker])),entries=[]
   plan.items.forEach((item,index)=>{const id=randomUUID();entries.push({...item,id,worker:workerMap.get(item.workerId)});run('INSERT INTO ai_team_items(id,run_id,position,worker_agent_id,title,description,status,approval_state) VALUES(?,?,?,?,?,?,?,?)',[id,runId,index,item.workerId,item.title,item.description,'queued','pending'])})
@@ -279,14 +298,18 @@ async function executeTeamRun({sender,runId,project,leader,workers,request,autoA
    if(!entry.worker){run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE id=?',['failed','Assigned worker profile is unavailable.',now(),entry.id]);emit();continue}
    run('UPDATE ai_team_items SET status=?,started_at=? WHERE id=?',['running',now(),entry.id]);emit()
    state.currentTaskId=entry.id
-   const prompt=teamWorkflow.buildWorkerPrompt({run:{request,summary:plan.summary||''},leader,worker:entry.worker,item:{position:entry.position,title:entry.title,description:entry.description},total:entries.length})
+   const prompt=teamWorkflow.buildWorkerPrompt({run:{request,summary:plan.summary||''},leader,worker:entry.worker,item:{position:entry.position,title:entry.title,description:entry.description},total:entries.length,workspace:{dir:workspace.dir,mode:workspace.mode}})
    let result
-   try{result=await requestTeamAgent({project,agent:entry.worker,system:prompt.system,user:prompt.user,taskId:entry.id,label:`Team worker: ${entry.title}`,state})}catch(error){result={ok:false,status:'error',message:String(error?.message||error)}}
+   try{result=await requestTeamAgent({project,agent:entry.worker,system:prompt.system,user:prompt.user,taskId:entry.id,label:`Team worker: ${entry.title}`,state,cwd:workspace.dir})}catch(error){result={ok:false,status:'error',message:String(error?.message||error)}}
    state.currentTaskId=null
+   let capture=null
+   try{capture=await agentWorkspaces.captureChanges({workspaceDir:workspace.dir,projectRoot:project.root,previous:workspace.snapshot,baseline:workspace.baseline})}catch(error){capture={snapshot:workspace.snapshot,files:[],warnings:[`Workspace changes could not be captured: ${String(error?.message||error)}`]}}
+   if(capture?.snapshot)workspace.snapshot=capture.snapshot
    if(state.cancelled||result.status==='cancelled')run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE id=?',['cancelled',state.cancelled?'Team run cancelled by user.':'Task cancelled.',now(),entry.id])
    else if(result.ok){
-    const decision=teamWorkflow.approvalAfterCompletion(autoApprove),completed=now()
-    run('UPDATE ai_team_items SET status=?,output=?,error=?,approval_state=?,auto_approved=?,completed_at=?,decided_at=? WHERE id=?',['completed',result.text||'','',decision.approvalState,decision.autoApproved?1:0,completed,decision.autoApproved?completed:null,entry.id])
+    const decision=teamWorkflow.approvalAfterCompletion(autoApprove),completed=now(),files=capture?.files||[]
+    for(const file of files)run('INSERT INTO ai_team_item_files(id,item_id,path,status,size,truncated,content,diff_text) VALUES(?,?,?,?,?,?,?,?)',[randomUUID(),entry.id,file.path,file.status,file.size,file.truncated?1:0,file.content,file.diffText])
+    run('UPDATE ai_team_items SET status=?,output=?,error=?,approval_state=?,auto_approved=?,completed_at=?,decided_at=?,changed_file_count=?,changed_files_note=? WHERE id=?',['completed',result.text||'','',decision.approvalState,decision.autoApproved?1:0,completed,decision.autoApproved?completed:null,files.length,(capture?.warnings||[]).join(' ').slice(0,1000),entry.id])
    }else run('UPDATE ai_team_items SET status=?,error=?,completed_at=? WHERE id=?',['failed',String(result.message||'Worker request failed.').slice(0,1000),now(),entry.id])
    emit()
   }
@@ -301,7 +324,15 @@ async function executeTeamRun({sender,runId,project,leader,workers,request,autoA
    if(row.status!=='cancelled'||!state.cancelled)run('UPDATE ai_team_runs SET status=?,error=?,completed_at=? WHERE id=?',[state.cancelled?'cancelled':'failed',state.cancelled?'Team run cancelled by user.':message,now(),runId])
   }catch{}
   emit()
- }finally{state.currentTaskId=null;activeTeamRuns.delete(runId)}
+ }finally{
+  state.currentTaskId=null
+  if(workspace){
+   let cleaned=false
+   try{cleaned=await agentWorkspaces.removeWorkspace({projectRoot:workspace.projectRoot,dir:workspace.dir,mode:workspace.mode})}catch{}
+   try{run('UPDATE ai_team_runs SET workspace_status=? WHERE id=?',[cleaned?'removed':'cleanup_failed',runId])}catch{}
+  }
+  activeTeamRuns.delete(runId)
+ }
 }
 ipcMain.handle('ai:team:runs',(_,projectId)=>{getProject(projectId);return dbRows('SELECT r.*,COALESCE(a.name,r.leader_agent_id) AS leader_name FROM ai_team_runs r LEFT JOIN ai_agent_profiles a ON a.id=r.leader_agent_id WHERE r.project_id=? ORDER BY r.created_at DESC LIMIT 20',[projectId]).map(teamRunDto)})
 ipcMain.handle('ai:team:run',async(event,input)=>{
@@ -334,12 +365,39 @@ ipcMain.handle('ai:team:cancel',(_,runId)=>{
 ipcMain.handle('ai:team:decide',(event,input)=>{
  const row=dbRows('SELECT i.*,r.project_id FROM ai_team_items i JOIN ai_team_runs r ON r.id=i.run_id WHERE i.id=? AND i.run_id=?',[String(input?.itemId||''),String(input?.runId||'')])[0]
  if(!row)throw new Error('Team work item not found.')
+ if(row.applied_at&&input?.decision==='reject')throw new Error('This result was already applied to the project and cannot be rejected.')
  const outcome=teamWorkflow.resolveResultDecision({decision:input?.decision,status:row.status,approvalState:row.approval_state}),now=new Date().toISOString()
  run('UPDATE ai_team_items SET approval_state=?,decided_at=? WHERE id=?',[outcome.approvalState,now,row.id])
  run('INSERT INTO ai_execution_logs(id,project_id,task_id,agent_id,action_type,detail,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),row.project_id,row.id,row.worker_agent_id,`team_result_${outcome.approvalState}`,`User ${outcome.approvalState} result: ${row.title}`,now])
  const item=dbRows('SELECT i.*,COALESCE(a.name,i.worker_agent_id) AS worker_name FROM ai_team_items i LEFT JOIN ai_agent_profiles a ON a.id=i.worker_agent_id WHERE i.id=?',[row.id])[0]
  emitTeamUpdate(event.sender,row.project_id,row.run_id)
  return teamItemDto(item)
+})
+ipcMain.handle('ai:team:item:files',(_,input)=>{
+ const row=dbRows('SELECT i.id FROM ai_team_items i WHERE i.id=? AND i.run_id=?',[String(input?.itemId||''),String(input?.runId||'')])[0]
+ if(!row)throw new Error('Team work item not found.')
+ return dbRows('SELECT path,status,size,truncated,content,diff_text FROM ai_team_item_files WHERE item_id=? ORDER BY path',[row.id]).map(file=>({path:file.path,status:file.status,size:file.size,truncated:Boolean(file.truncated),content:file.content,diffText:file.diff_text}))
+})
+ipcMain.handle('ai:team:item:apply',async(event,input)=>{
+ const row=dbRows('SELECT i.*,r.project_id FROM ai_team_items i JOIN ai_team_runs r ON r.id=i.run_id WHERE i.id=? AND i.run_id=?',[String(input?.itemId||''),String(input?.runId||'')])[0]
+ if(!row)throw new Error('Team work item not found.')
+ if(row.status!=='completed')throw new Error('Only completed results can be applied to the project.')
+ if(row.approval_state!=='approved')throw new Error('Approve this result before applying its files.')
+ if(row.applied_at)throw new Error('This result was already applied to the project.')
+ const files=dbRows('SELECT path,status,size,truncated,content FROM ai_team_item_files WHERE item_id=? ORDER BY path',[row.id])
+ if(!files.length)throw new Error('This result did not change any project files.')
+ if(files.some(file=>file.truncated))throw new Error('One or more changed files are too large or binary and cannot be applied automatically. Review them in the workspace and apply the change manually.')
+ const project=getProject(row.project_id)
+ let validated
+ try{validated=await agentWorkspaces.validateChanges({projectRoot:project.root,files})}catch(error){throw new Error(`The isolated changes could not be applied: ${String(error?.message||error)}`)}
+ const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Apply to project'],defaultId:0,cancelId:0,title:'Apply isolated workspace changes',message:`Apply ${validated.length} changed file(s) to ${project.name}?`,detail:`${validated.slice(0,15).map(file=>`${file.status.toUpperCase()} ${file.path}`).join('\n')}${validated.length>15?`\n…and ${validated.length-15} more`:''}\n\nExisting files are backed up first.`})
+ if(answer.response!==1)return{applied:false,files:[],appliedAt:null}
+ const result=await agentWorkspaces.applyChanges({projectRoot:project.root,files:validated,backup:target=>createBackup(project,target)})
+ const now=new Date().toISOString()
+ run('UPDATE ai_team_items SET applied_at=? WHERE id=?',[now,row.id])
+ run('INSERT INTO ai_execution_logs(id,project_id,task_id,agent_id,action_type,detail,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),row.project_id,row.id,row.worker_agent_id,'team_result_applied',`User applied ${result.applied.length} workspace file(s): ${result.applied.slice(0,10).join(', ')}`,now])
+ emitTeamUpdate(event.sender,row.project_id,row.run_id)
+ return{applied:true,files:result.applied,appliedAt:now}
 })
 ipcMain.handle('ai:tasks:list',(_,projectId)=>{getProject(projectId);return dbRows('SELECT t.*,a.name AS agent_name FROM ai_tasks t LEFT JOIN ai_agent_profiles a ON a.id=t.assigned_agent_id WHERE t.project_id=? ORDER BY t.created_at DESC LIMIT 100',[projectId]).map(row=>({id:row.id,description:row.description,agentId:row.assigned_agent_id,agentName:row.agent_name,conversationId:row.conversation_id,status:row.status,output:row.output,error:row.error,createdAt:row.created_at,startedAt:row.started_at,completedAt:row.completed_at}))})
 ipcMain.handle('ai:memory:list',(_,projectId)=>{getProject(projectId);return dbRows('SELECT * FROM project_memory WHERE project_id=? ORDER BY updated_at DESC',[projectId]).map(row=>({id:row.id,title:row.title,content:row.content,approved:Boolean(row.approved),updatedAt:row.updated_at}))})

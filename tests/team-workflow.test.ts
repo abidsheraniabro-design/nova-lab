@@ -112,6 +112,24 @@ describe('Manager AI team capacity planning', () => {
     expect(prompt.user).toContain('Assigned work item 2 of 2: Add endpoint')
     expect(prompt.user).toContain('Frontend then backend.')
     expect(prompt.user).toContain('Implement POST /login.')
+    expect(prompt.system).not.toContain('isolated workspace')
+  })
+
+  it('tells workers about their isolated workspace and tells the leader not to edit files', () => {
+    const worker = eligibleWorkers(roster, 'leader')[1]
+    const prompt = buildWorkerPrompt({
+      run: { request: 'Ship login', summary: 'Frontend then backend.' },
+      leader: roster[0],
+      worker,
+      item: { position: 0, title: 'Add endpoint', description: 'Implement POST /login.' },
+      total: 1,
+      workspace: { dir: '/tmp/team-workspaces/run-1', mode: 'worktree' },
+    })
+    expect(prompt.system).toContain('/tmp/team-workspaces/run-1')
+    expect(prompt.system).toContain('Git worktree')
+    expect(prompt.system).toContain('only applied to the project after the user approves')
+    const leaderPrompt = buildLeaderPrompt({ request: 'Ship login', leader: roster[0], workers: eligibleWorkers(roster, 'leader') })
+    expect(leaderPrompt.system).toContain('Do not create, edit, or delete any files while planning')
   })
 })
 

@@ -39,6 +39,7 @@ jobs:
           node --check electron/phase4-services.cjs
           node --check electron/team-workflow.cjs
           node --check electron/agent-roster.cjs
+          node --check electron/agent-workspaces.cjs
 
       - name: TypeScript and renderer production build
         run: pnpm build

@@ -57,6 +57,17 @@ const MIGRATION_6 = [
   'CREATE INDEX IF NOT EXISTS idx_ai_team_runs_project_created ON ai_team_runs(project_id,created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_ai_team_items_run_position ON ai_team_items(run_id,position)',
 ]
+const MIGRATION_7 = [
+  'ALTER TABLE ai_team_runs ADD COLUMN workspace_mode TEXT NOT NULL DEFAULT "none"',
+  'ALTER TABLE ai_team_runs ADD COLUMN workspace_root TEXT NOT NULL DEFAULT ""',
+  'ALTER TABLE ai_team_runs ADD COLUMN workspace_status TEXT NOT NULL DEFAULT ""',
+  'ALTER TABLE ai_team_items ADD COLUMN changed_file_count INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE ai_team_items ADD COLUMN changed_files_note TEXT NOT NULL DEFAULT ""',
+  'ALTER TABLE ai_team_items ADD COLUMN applied_at TEXT',
+  'CREATE TABLE IF NOT EXISTS ai_team_item_files (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, truncated INTEGER NOT NULL DEFAULT 0, content TEXT NOT NULL DEFAULT "", diff_text TEXT NOT NULL DEFAULT "", FOREIGN KEY(item_id) REFERENCES ai_team_items(id) ON DELETE CASCADE)',
+  'CREATE INDEX IF NOT EXISTS idx_ai_team_item_files_item ON ai_team_item_files(item_id)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_team_item_files_path ON ai_team_item_files(item_id,path)',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -69,5 +80,6 @@ function initializeSchema(database) {
   apply(4,MIGRATION_4)
   apply(5,MIGRATION_5)
   apply(6,MIGRATION_6)
+  apply(7,MIGRATION_7)
 }
 module.exports={initializeSchema}

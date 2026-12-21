@@ -30,6 +30,7 @@ function buildLeaderPrompt({ request, leader, workers }) {
     '{"summary":"short plan summary","tasks":[{"title":"short title","description":"self-contained instructions for the worker","workerId":"worker id from the roster"}]}',
     `Create at most ${totalCapacity} work items. Use ONLY workerId values from this roster: ${JSON.stringify(roster)}`,
     'Do not claim the work is already completed. Do not assign work to yourself. Each work item must be actionable from its own description.',
+    'Do not create, edit, or delete any files while planning. Your only output is the JSON plan.',
   ].filter(Boolean).join('\n')
   return {
     system,
@@ -39,12 +40,15 @@ function buildLeaderPrompt({ request, leader, workers }) {
   }
 }
 
-function buildWorkerPrompt({ run, leader, worker, item, total }) {
+function buildWorkerPrompt({ run, leader, worker, item, total, workspace }) {
   const system = [
     `You are ${worker.name}, a team worker in NOVA LAB.`,
     worker.role ? `Your saved role: ${worker.role}` : '',
     worker.instructions ? `Your saved instructions: ${worker.instructions}` : '',
     'Complete only the work item assigned by the team leader. Return a concrete, self-contained result that the user can approve or reject. Do not claim files were modified, commands were run, or anything was tested unless you actually did it.',
+    workspace?.dir
+      ? `You are working in an isolated workspace for this run at ${workspace.dir} (${workspace.mode === 'worktree' ? 'Git worktree' : 'project copy'}). Do not modify files outside it. File changes you make there are captured for review and only applied to the project after the user approves the result and explicitly applies it.`
+      : '',
   ].filter(Boolean).join('\n')
   const user = [
     `Team leader: ${leader.name}`,
