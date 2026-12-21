@@ -1,19 +1,35 @@
 # Release report
 
-## Current status
+## Verified release
 
-The final integration branch contains a Windows x64 build-and-release workflow. At the time this report was written, that workflow and a version-tagged release have not yet been verified. Therefore there is no verified installer download URL, release asset size, or release checksum to report.
+- Release: [NOVA LAB — Windows x64 Initial Release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.1.0)
+- Tag: `v0.1.0`
+- Source commit at the tag: `de3c2ef8f10c59979f4bbf4e08c1d43d5e42ef7e`
+- Successful Windows x64 workflow: [run 50756794880](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50756794880)
+- Successful branch packaging run: [run 50755606762](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50755606762)
 
-## Required evidence before release claims
+### Release assets
 
-1. A successful `Windows x64 build and release` Actions run on the version tag.
-2. CI logs showing locked install, build, lint, tests, NSIS install/start/uninstall smoke checks and artifact hash generation.
-3. A GitHub Release whose assets include `NOVA-LAB-Setup.exe`, `NOVA-LAB-Portable.exe` and `SHA256SUMS.txt`.
-4. Successful workflow download of each asset and matching SHA256 verification.
-5. A recorded remote source commit and tag.
+| Asset | Download | Exact size | SHA256 |
+| --- | --- | ---: | --- |
+| Setup | [NOVA-LAB-Setup.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.0/NOVA-LAB-Setup.exe) | 149,132,458 bytes (142.2 MiB) | `bad128731bb4c47efc44ed4c8bb4fca61ee860aed0e70358344a4e1d9f83bc83` |
+| Portable | [NOVA-LAB-Portable.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.0/NOVA-LAB-Portable.exe) | 126,524,456 bytes (120.6 MiB) | `fc519496e44e0174dc3e23c927f55f70ea918c3eedc79afeac5fc168cb01e6da` |
+| Checksums | [SHA256SUMS.txt](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.1.0/SHA256SUMS.txt) | 175 bytes | `114795e929cf6ef79ffbe4d204651b3dedbf710d6a4c4598fb89cff9e7af44e8` |
 
-After the tag run succeeds, replace this status with the actual release page, direct asset URLs, byte sizes, SHA256 values, workflow run URL, tag and commit. A local Linux build or source push is not a Windows release.
+The tagged Windows run created the Release, downloaded all three published assets back from GitHub, compared both executable hashes to `SHA256SUMS.txt`, and passed. The checksum file was also downloaded directly from the public Release endpoint and matched GitHub release-asset metadata.
+
+## Verification results
+
+- Locked `pnpm install --frozen-lockfile`: passed on Windows runner.
+- Electron entry-point syntax check: passed.
+- `pnpm build`: passed on Windows runner.
+- `pnpm lint`: passed on Windows runner.
+- `pnpm test`: 28 tests passed across 7 files on Windows runner.
+- NSIS smoke test: install to a temporary path, executable/uninstaller presence, 12-second app process lifetime, and uninstall all passed.
+- Artifact existence, nonzero size, SHA256 generation, public upload, download and checksum comparison: passed.
+
+The smoke test does not interactively inspect every screen or verify user-data preservation through an upgrade. It proves the package can install, start the app process and uninstall in the runner environment.
 
 ## Windows confidence boundary
 
-The workflow's NSIS smoke script installs into a temporary folder, checks the app executable and uninstaller, launches the app for 12 seconds, and uninstalls it. It does not verify the first-launch wizard, database preservation across an upgrade, every settings screen, provider authentication or hardware-specific integrations. The smoke test itself must pass before the installer is called smoke-tested.
+The full product acceptance list remains incomplete; see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md). A genuine downloadable Windows installer is available even though broader product features need more development.
