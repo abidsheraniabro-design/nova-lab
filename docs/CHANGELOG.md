@@ -2,6 +2,14 @@
 
 The canonical changelog, including all earlier releases, is [../CHANGELOG.md](../CHANGELOG.md).
 
+## 0.6.0 — Agent CLI bridge + real terminal
+
+- Adds **Tools → Agent CLIs** with PATH discovery (no CLI launch), path overrides, cached version metadata, approval-gated `--version` checks, bridge tests, and stop controls. Supports Claude Code, Codex CLI, OpenCode, Antigravity CLI, and DeepSeek Harness CLI, mapped to distinct `*-cli` provider types while leaving legacy one-shot `antigravity`/`opencode` providers separate. No migration 10 was needed.
+- Adds `electron/agent-cli-discovery.cjs` and `electron/agent-cli-bridge.cjs`: fixed `--nova-lab-bridge` launch arguments, `shell:false`, native launch approval, sanitized environment, one long-lived process per CLI, newline-delimited JSON-RPC 2.0 (`initialize`, `ping`, `chat`, `chat.delta`, `shutdown`), timeouts/abort/disposal, safe Windows batch-shim wrapping, and clean shutdown on window close, crash, and quit. Protocol is documented in [AGENT_CLI_BRIDGE.md](AGENT_CLI_BRIDGE.md).
+- Adds `electron/terminal-pty.cjs` plus an xterm.js terminal workspace: real `node-pty` sessions for PowerShell, Command Prompt, WSL, and Bash; canonical project/active-workspace cwd; symlink-escape rejection; outside-project approval warning; up to four sessions; bounded/redacted log persistence in the existing tables; interrupted status on restart.
+- Adds host tests for discovery, the bridge (fake JSON-RPC server, timeout, abort, errors, approval caching, Windows wrapper/taskkill), and PTY (cwd rules, real spawn/output/resize/exit/limit/cleanup), plus Windows packaging `asarUnpack` and smoke checks for unpacked `node-pty` native files.
+- Not verified in this environment: real stock CLI invocations or auth flows (upstream CLIs are not verified to implement the bridge protocol), real PTY interaction in the packaged Windows GUI, and live provider accounts.
+
 ## 0.5.2 — Update check and manual download
 
 - Adds a lightweight update check with no silent auto-update, no `electron-updater`, no installer execution, and no new runtime dependencies: **Tools → Updates** shows the current version, a **Check for updates** button, and manual-download messaging.

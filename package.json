@@ -1,7 +1,7 @@
 {
   "name": "nova-lab",
   "private": true,
-  "version": "0.5.2",
+  "version": "0.6.0",
   "packageManager": "pnpm@12.22.0",
   "type": "module",
   "scripts": {
@@ -15,8 +15,11 @@
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "lucide-react": "^1.94.0",
     "monaco-editor": "^0.58.0",
+    "node-pty": "1.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sql.js": "^1.17.0"
@@ -76,6 +79,9 @@
     },
     "portable": {
       "artifactName": "NOVA-LAB-Portable.exe"
-    }
+    },
+    "asarUnpack": [
+      "node_modules/node-pty/**/*"
+    ]
   }
 }

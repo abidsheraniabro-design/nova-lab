@@ -20,6 +20,19 @@ if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
   throw 'Installer did not create its uninstaller.'
 }
 
+$nativePty = Join-Path $installDirectory 'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/pty.node'
+$nativeConpty = Join-Path $installDirectory 'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty.node'
+$conptyConsole = Join-Path $installDirectory 'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty_console_list.node'
+if (!(Test-Path -LiteralPath $nativePty -PathType Leaf)) {
+  throw "Packaged node-pty native module is missing from app.asar.unpacked: $nativePty"
+}
+if (!(Test-Path -LiteralPath $nativeConpty -PathType Leaf)) {
+  throw "Packaged node-pty conpty module is missing from app.asar.unpacked: $nativeConpty"
+}
+if (!(Test-Path -LiteralPath $conptyConsole -PathType Leaf)) {
+  throw "Packaged node-pty conpty_console_list module is missing from app.asar.unpacked: $conptyConsole"
+}
+
 $process = Start-Process -FilePath $application -ArgumentList @('--disable-gpu') -PassThru
 Start-Sleep -Seconds 12
 $process.Refresh()

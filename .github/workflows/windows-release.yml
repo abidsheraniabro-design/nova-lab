@@ -46,6 +46,10 @@ jobs:
           node --check electron/android-services.cjs
           node --check electron/backend-services.cjs
           node --check electron/update-check.cjs
+          node --check electron/path-safety.cjs
+          node --check electron/agent-cli-discovery.cjs
+          node --check electron/agent-cli-bridge.cjs
+          node --check electron/terminal-pty.cjs
 
       - name: TypeScript and renderer production build
         run: pnpm build

@@ -7,7 +7,7 @@ const os = require('node:os')
 const { spawn } = require('node:child_process')
 const initSqlJs = require('sql.js')
 const { initializeSchema } = require('./database.cjs')
-const { isInside, safeProjectName } = require('./path-safety.cjs')
+const { isInside, safeProjectName, canonicalExecutable } = require('./path-safety.cjs')
 const { createAIEngine } = require('./ai-engine.cjs')
 const { selectContext } = require('./project-context.cjs')
 const { TaskQueue } = require('./task-queue.cjs')
@@ -22,12 +22,26 @@ const dashboardServices=require('./dashboard-services.cjs')
 const androidServices=require('./android-services.cjs')
 const backendServices=require('./backend-services.cjs')
 const updateCheck=require('./update-check.cjs')
+const agentCliDiscovery=require('./agent-cli-discovery.cjs')
+const { createAgentCliBridgeManager } = require('./agent-cli-bridge.cjs')
+const terminalPty=require('./terminal-pty.cjs')
 const credentialStore=createCredentialStore(safeStorage)
 const aiEngine=createAIEngine()
 const hardwareSampler=phase4.createHardwareSampler()
 let taskQueue
 const previewProcesses=new Map()
-const terminalSessions=new Map()
+const ptySessionMeta=new Map()
+let ptyService=null
+let ptyServiceError=null
+const AGENT_CLI_OVERRIDES_KEY='agentCliOverrides'
+const AGENT_CLI_VERSIONS_KEY='agentCliVersions'
+const agentCliBridge=createAgentCliBridgeManager({
+ platform:process.platform,
+ env:process.env,
+ clientVersion:app.getVersion(),
+ resolveCli:resolveAgentCliForBridge,
+ authorize:authorizeAgentCliLaunch,
+})
 let hardwareWindow=null
 let backgroundHardwareTimer=null
 let environmentToolsCache={at:0,items:[]}
@@ -70,6 +84,35 @@ async function projectPath(id, relative = '') {
   const resolvedParent = await fs.realpath(existing)
   if (!isInside(root, resolvedParent)) throw new Error('Symbolic links outside the project are not allowed.')
   return target
+}
+function settingJson(key,fallback){try{const row=rows('SELECT value FROM settings WHERE key=?',[key])[0];if(!row)return fallback;return JSON.parse(row.value)??fallback}catch{return fallback}}
+function writeSettingJson(key,value){run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',[key,JSON.stringify(value)])}
+function agentCliOverrides(){const raw=settingJson(AGENT_CLI_OVERRIDES_KEY,{}),result={};if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const entry of agentCliDiscovery.CLI_CATALOG){const value=raw[entry.id];if(typeof value==='string'&&value.trim())result[entry.id]=value.trim()}return result}
+function agentCliVersions(){const raw=settingJson(AGENT_CLI_VERSIONS_KEY,{});return raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}}
+async function listAgentClis(){return agentCliDiscovery.discoverAgentClis({platform:process.platform,env:process.env,overrides:agentCliOverrides(),versions:agentCliVersions()})}
+async function ensureAgentCliVersion(entry,{force=false}={}){
+ if(entry.version&&!force)return entry.version
+ const approval=await dialog.showMessageBox({type:'question',buttons:['Cancel','Check version'],defaultId:0,cancelId:0,title:`Check ${entry.name} version`,message:`Run ${entry.name} with --version?`,detail:`Binary: ${entry.binaryPath}\n\nThis runs only the fixed --version probe. No prompt, project file, or credential is sent.`})
+ if(approval.response!==1)throw new Error('CLI version check was cancelled.')
+ const version=await agentCliDiscovery.probeCliVersion(entry,{platform:process.platform,env:process.env}),all=agentCliVersions()
+ all[entry.id]={binaryPath:entry.binaryPath,version,checkedAt:new Date().toISOString()}
+ writeSettingJson(AGENT_CLI_VERSIONS_KEY,all)
+ return version
+}
+async function resolveAgentCliEntry(cliId,{requireVersion=false}={}){
+ const catalog=agentCliDiscovery.cliById(cliId)
+ const [detected]=await agentCliDiscovery.discoverAgentClis({platform:process.platform,env:process.env,overrides:agentCliOverrides(),versions:agentCliVersions(),ids:[catalog.id]})
+ if(!detected.available)throw new Error(detected.error||`${detected.name} is not available on PATH.`)
+ if(requireVersion&&!detected.version)detected.version=await ensureAgentCliVersion(detected)
+ return detected
+}
+async function resolveAgentCliForBridge(cliId){
+ const catalog=agentCliDiscovery.cliById(cliId),entry=await resolveAgentCliEntry(cliId,{requireVersion:true})
+ return{id:entry.id,name:entry.name,providerType:entry.providerType,binaryPath:entry.binaryPath,version:entry.version,args:[...catalog.args]}
+}
+async function authorizeAgentCliLaunch({name,binaryPath,version,args}){
+ const approval=await dialog.showMessageBox({type:'question',buttons:['Cancel','Allow CLI'],defaultId:0,cancelId:0,title:`Allow ${name}?`,message:`Start ${name} for this app session?`,detail:`Binary: ${binaryPath}\nVersion: ${version||'Not checked'}\nArguments: ${args.join(' ')}\nProtocol: JSON-RPC over stdin/stdout (NOVA Agent Bridge ${agentCliDiscovery.BRIDGE_PROTOCOL_VERSION}), no shell, no credentials.\n\nThe CLI may use its own signed-in account and provider quota. One process is kept alive until NOVA LAB exits or the bridge is stopped.`})
+ return approval.response===1
 }
 async function listFiles(root, relative = '', depth = 0, limit = { n: 0 }) {
   if (depth > 12 || limit.n > 500) return []
@@ -215,14 +258,81 @@ ipcMain.handle('terminal:run', async (event,id,command) => {
   run('INSERT INTO terminal_logs(id,project_id,command,exit_code,output,created_at) VALUES(?,?,?,?,?,?)',[randomUUID(),id,text,exitCode,output,new Date().toISOString()]);return {exitCode,output}
 })
 ipcMain.handle('terminal:logs',(_,id)=>{getProject(id);return rows('SELECT * FROM terminal_logs WHERE project_id=? ORDER BY created_at DESC LIMIT 100',[id]).map(r=>({id:r.id,command:r.command,exitCode:r.exit_code,output:r.output,createdAt:r.created_at}))})
-function terminalSend(session,channel,payload){if(session.owner&&!session.owner.isDestroyed())session.owner.send(channel,payload)}
-function terminalLog(session,command,exitCode,output){const createdAt=new Date().toISOString();run('INSERT INTO terminal_logs(id,project_id,session_id,command,exit_code,output,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),session.projectId,session.id,phase4.redactTerminalLog(command),exitCode,phase4.redactTerminalLog(output).slice(-256*1024),createdAt]);run('DELETE FROM terminal_logs WHERE session_id=? AND id NOT IN (SELECT id FROM terminal_logs WHERE session_id=? ORDER BY created_at DESC LIMIT 1000)',[session.id,session.id]);run('UPDATE terminal_sessions SET last_used_at=? WHERE id=?',[createdAt,session.id])}
-function terminalFinish(session,code,error){if(session.closed)return;session.closed=true;session.status=appIsQuitting?'interrupted':session.closing?'stopped':error?'failed':code===0?'exited':'failed';session.error=error?String(error.message||error):'';try{run('UPDATE terminal_sessions SET status=?,last_used_at=? WHERE id=?',[session.status,new Date().toISOString(),session.id])}catch{}if(session.pending){const pending=session.pending;session.pending=null;const output=pending.output+(session.error?`\n${session.error}`:'');try{terminalLog(session,pending.command,code??1,output)}catch{}pending.resolve({exitCode:code??1,output,sessionEnded:true})}terminalSend(session,'terminal:session-state',{id:session.id,status:session.status,error:session.error});terminalSessions.delete(session.id)}
-function terminalOutput(session,stream,chunk){const value=chunk.toString();session.output=(session.output+value).slice(-512*1024);if(session.pending)session.pending.output=(session.pending.output+value).slice(-512*1024);terminalSend(session,'terminal:session-output',{id:session.id,stream,chunk:value});if(stream==='stdout'&&session.pending){const parsed=phase4.parseTerminalExit(session.pending.output,session.pending.marker);if(parsed){const pending=session.pending;session.pending=null;terminalLog(session,pending.command,parsed.exitCode,parsed.output);pending.resolve({exitCode:parsed.exitCode,output:parsed.output})}}}
-ipcMain.handle('terminal:sessions:open',async(event,input)=>{const project=getProject(input.projectId),profile=String(input.profile||''),id=randomUUID();let cwd,distro=String(input.distro||'');if(profile==='wsl'){if(process.platform!=='win32')throw new Error('WSL sessions are available only in the Windows desktop runtime.');if(!/^[\w.-]{1,80}$/.test(distro))throw new Error('Choose an installed WSL distribution.');const status=await wslRun(['--list','--verbose']);if(!status.available||!phase4.parseWslList(status.stdout).some(item=>item.name===distro))throw new Error(`WSL distribution “${distro}” is not installed or could not be listed.`);cwd=String(input.cwd||'~');if(cwd.length>512||/[\r\n\0]/.test(cwd))throw new Error('Enter a valid Linux working directory.')}else{if(!['powershell','cmd','bash'].includes(profile))throw new Error('Choose a supported terminal profile.');if((profile==='powershell'||profile==='cmd')&&process.platform!=='win32')throw new Error('PowerShell and Command Prompt sessions require Windows.');if(profile==='bash'&&process.platform!=='linux')throw new Error('Native Bash sessions require Linux.');cwd=await fs.realpath(await projectPath(project.id,String(input.cwd||'.')))}if(terminalSessions.size>=4)throw new Error('Four terminal sessions are already active. Stop one before opening another.');const spec=phase4.terminalSessionSpec(profile,{platform:process.platform,cwd,distro,sessionId:id,comSpec:process.env.ComSpec||'cmd.exe'}),child=spawn(spec.executable,spec.args,{cwd:spec.cwd,windowsHide:true,shell:false,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe'],env:{...process.env,FORCE_COLOR:'0'}}),now=new Date().toISOString(),session={id,projectId:project.id,profile,distro,cwd,status:'running',createdAt:now,lastUsedAt:now,child,owner:event.sender,ownerId:event.sender.id,output:'',pending:null,closing:false,closed:false};terminalSessions.set(id,session);run('INSERT INTO terminal_sessions(id,project_id,profile,distro,cwd,status,created_at,last_used_at) VALUES(?,?,?,?,?,?,?,?)',[id,project.id,profile,distro,cwd,'running',now,now]);run('DELETE FROM terminal_logs WHERE session_id IN (SELECT id FROM terminal_sessions WHERE project_id=? ORDER BY last_used_at DESC LIMIT -1 OFFSET 100)',[project.id]);run("DELETE FROM terminal_sessions WHERE project_id=? AND status<>'running' AND id NOT IN (SELECT id FROM terminal_sessions WHERE project_id=? ORDER BY last_used_at DESC LIMIT 100)",[project.id,project.id]);child.stdout.on('data',chunk=>terminalOutput(session,'stdout',chunk));child.stderr.on('data',chunk=>terminalOutput(session,'stderr',chunk));child.once('error',error=>terminalFinish(session,null,error));child.once('close',code=>terminalFinish(session,code));return{id,projectId:project.id,profile,distro,cwd,status:'running',createdAt:now,lastUsedAt:now,output:''}})
-ipcMain.handle('terminal:sessions:list',(_,projectId)=>{getProject(projectId);return rows('SELECT * FROM terminal_sessions WHERE project_id=? ORDER BY last_used_at DESC LIMIT 30',[projectId]).map(row=>{const active=terminalSessions.get(row.id),logs=rows('SELECT command,exit_code,output,created_at FROM terminal_logs WHERE session_id=? ORDER BY created_at DESC LIMIT 30',[row.id]).reverse();return{id:row.id,projectId:row.project_id,profile:row.profile,distro:row.distro,cwd:row.cwd,status:active?'running':row.status,createdAt:row.created_at,lastUsedAt:row.last_used_at,output:active?active.output:logs.map(item=>`$ ${item.command}\n${item.output}\n[exit ${item.exit_code}]`).join('\n')}})})
-ipcMain.handle('terminal:sessions:send',async(event,id,command)=>{const session=terminalSessions.get(id);if(!session||session.ownerId!==event.sender.id)throw new Error('Terminal session is no longer active in this workspace.');const text=String(command).trim();if(!text||text.length>5000)throw new Error('Enter a command between 1 and 5,000 characters.');if(session.pending)throw new Error('Wait for the current command to finish or stop the session first.');const risk=phase4.commandRequiresApproval(text),approval=await dialog.showMessageBox({type:risk?'warning':'question',buttons:['Cancel','Run command'],defaultId:0,cancelId:0,title:risk?'Approve potentially destructive command':'Approve terminal command',message:'Run this command in the persistent shell?',detail:`${text}\n\nProfile: ${session.profile}${session.distro?` · ${session.distro}`:''}\nWorking directory: ${session.cwd}\nThe command is sent to the active shell only after this approval. ${risk?'It may delete data, change system state, or request elevated access.':''}`});if(approval.response!==1)return{cancelled:true,exitCode:null,output:''};const token=randomUUID(),frame=phase4.terminalCommandFrame(session.profile,text,session.id,token);return await new Promise((resolve,reject)=>{session.pending={command:text,marker:frame.marker,output:'',resolve};try{session.child.stdin.write(frame.input,error=>{if(error){session.pending=null;reject(error)}})}catch(error){session.pending=null;reject(error)}})})
-ipcMain.handle('terminal:sessions:close',async(event,id)=>{const session=terminalSessions.get(id);if(!session||session.ownerId!==event.sender.id)return false;const approval=await dialog.showMessageBox({type:'warning',buttons:['Keep session','Stop session'],defaultId:0,cancelId:0,title:'Stop terminal session?',message:`Stop the ${session.profile} session and its current command?`,detail:`Working directory: ${session.cwd}`});if(approval.response!==1)return false;session.closing=true;if(process.platform==='win32')void phase4.spawnProcess('taskkill.exe',['/PID',String(session.child.pid),'/T','/F'],{timeoutMs:10000}).catch(()=>session.child.kill());else if(session.child.pid)try{process.kill(-session.child.pid,'SIGTERM')}catch{session.child.kill('SIGTERM')}return true})
+function ptyProfileLabel(profile,distro=''){return profile==='powershell'?'PowerShell':profile==='cmd'?'Command Prompt':profile==='wsl'?`WSL${distro?` · ${distro}`:''}`:'Bash'}
+function ptySend(meta,channel,payload){if(meta?.owner&&!meta.owner.isDestroyed()){try{meta.owner.send(channel,payload)}catch{}}}
+function persistPtyOutput(meta,output,exitCode=undefined){if(!meta)return;try{const snapshot=terminalPty.boundedPersistedOutput(output,{redact:phase4.redactTerminalLog});run('UPDATE terminal_logs SET output=?,exit_code=COALESCE(?,exit_code) WHERE id=?',[snapshot,exitCode===undefined?null:exitCode,meta.logId])}catch{}}
+function flushPtyLog(id){const meta=ptySessionMeta.get(id);if(!meta)return;if(meta.flushTimer){clearTimeout(meta.flushTimer);meta.flushTimer=null}const output=ptyService?.outputFor(id);if(output!==undefined)persistPtyOutput(meta,output)}
+function handlePtyOutput({id,chunk}){const meta=ptySessionMeta.get(id);if(!meta)return;meta.lastUsedAt=new Date().toISOString();ptySend(meta,'terminal:session-output',{id,chunk});if(!meta.flushTimer){meta.flushTimer=setTimeout(()=>{meta.flushTimer=null;flushPtyLog(id)},1000);meta.flushTimer.unref?.()}}
+function handlePtyExit(event){const meta=ptySessionMeta.get(event.id);if(!meta)return;if(meta.flushTimer){clearTimeout(meta.flushTimer);meta.flushTimer=null}const status=appIsQuitting?'interrupted':event.status;try{persistPtyOutput(meta,event.output,event.exitCode??null);run('UPDATE terminal_sessions SET status=?,last_used_at=? WHERE id=?',[status,event.lastUsedAt||new Date().toISOString(),event.id])}catch{}ptySessionMeta.delete(event.id);ptySend(meta,'terminal:session-state',{id:event.id,status,error:event.error||''})}
+function getPtyService(){if(ptyService)return ptyService;if(ptyServiceError)throw new Error(ptyServiceError);try{ptyService=terminalPty.createTerminalPtyService({pty:terminalPty.loadNodePty(),platform:process.platform,env:process.env,onOutput:handlePtyOutput,onExit:handlePtyExit,maxSessions:terminalPty.MAX_SESSIONS});return ptyService}catch(error){ptyServiceError=`Real PTY support is unavailable in this build: ${String(error?.message||error)}`;throw new Error(ptyServiceError)}}
+ipcMain.handle('agent-clis:list',()=>listAgentClis())
+ipcMain.handle('agent-clis:set-override',async(_,input)=>{
+ const catalog=agentCliDiscovery.cliById(input?.id),rawPath=String(input?.binaryPath??'').trim(),overrides=agentCliOverrides()
+ if(rawPath){
+  if(rawPath.length>4096||/[\0\r\n]/.test(rawPath))throw new Error('Enter a valid CLI path.')
+  if(!path.isAbsolute(rawPath))throw new Error('Enter an absolute path to the CLI executable or command shim.')
+  overrides[catalog.id]=canonicalExecutable(rawPath,{platform:process.platform,allowedRoots:[]})
+ }else delete overrides[catalog.id]
+ writeSettingJson(AGENT_CLI_OVERRIDES_KEY,overrides)
+ const versions=agentCliVersions();if(versions[catalog.id]){delete versions[catalog.id];writeSettingJson(AGENT_CLI_VERSIONS_KEY,versions)}
+ agentCliBridge.dispose(catalog.id)
+ return listAgentClis()
+})
+ipcMain.handle('agent-clis:probe-version',async(_,cliId)=>{
+ const entry=await resolveAgentCliEntry(String(cliId||''))
+ await ensureAgentCliVersion(entry,{force:true})
+ return listAgentClis()
+})
+ipcMain.handle('agent-clis:test',async(_,cliId)=>{
+ const entry=await resolveAgentCliEntry(String(cliId||''),{requireVersion:true})
+ const result=await agentCliBridge.chat(entry.id,{messages:[{role:'user',content:'Reply with the exact text: NOVA LAB bridge verified.'}],cwd:app.getPath('userData'),timeoutMs:30000})
+ return{ok:true,text:result.text,version:entry.version}
+})
+ipcMain.handle('agent-clis:stop',async()=>{await agentCliBridge.shutdown();return true})
+ipcMain.handle('terminal:sessions:open',async(event,input)=>{
+ const project=getProject(input?.projectId),profile=String(input?.profile||''),distro=String(input?.distro||'')
+ const spec=terminalPty.shellSpec(profile,{platform:process.platform,distro,env:process.env})
+ if(profile==='wsl'){
+  const status=await wslRun(['--list','--verbose'])
+  if(!status.available||!phase4.parseWslList(status.stdout).some(item=>item.name===distro))throw new Error(`WSL distribution “${distro}” is not installed or could not be listed.`)
+ }
+ const service=getPtyService()
+ if(service.size>=terminalPty.MAX_SESSIONS)throw new Error('Four terminal sessions are already active. Stop one before opening another.')
+ const activeWorkspaceRoots=rows("SELECT workspace_root FROM ai_team_runs WHERE project_id=? AND workspace_root<>'' AND workspace_status='active'",[project.id]).map(row=>row.workspace_root)
+ const resolved=await terminalPty.resolvePtyCwd({projectRoot:project.root,workspaceRoot:input?.workspaceRoot,activeWorkspaceRoots})
+ const duplicate=[...ptySessionMeta.values()].find(meta=>meta.cwd===resolved.cwd)
+ if(duplicate)throw new Error('A PTY session is already open for this workspace. Switch to that session or stop it before opening another.')
+ const label=ptyProfileLabel(profile,distro)
+ const approval=await dialog.showMessageBox({type:resolved.outsideProjectRoot?'warning':'question',buttons:['Cancel','Open terminal'],defaultId:0,cancelId:0,title:resolved.outsideProjectRoot?'Approve terminal outside project folder':'Open PTY terminal session',message:`Open an interactive ${label} terminal in ${resolved.outsideProjectRoot?'an agent workspace outside the project':`“${project.name}”`}?`,detail:`Shell: ${spec.display}\nWorking directory: ${resolved.cwd}${resolved.outsideProjectRoot?'\n\nThis directory is outside the project root.':''}\n\nA native PTY will start this shell. After it opens, keyboard input goes directly to the shell without per-command approval prompts. Only continue if you trust the commands you will run.`})
+ if(approval.response!==1)return{cancelled:true}
+ const id=randomUUID(),logId=randomUUID(),now=new Date().toISOString(),createdMeta={id,projectId:project.id,profile,distro,cwd:resolved.cwd,owner:event.sender,ownerId:event.sender.id,logId,flushTimer:null,closing:false,createdAt:now,lastUsedAt:now}
+ run('INSERT INTO terminal_sessions(id,project_id,profile,distro,cwd,status,created_at,last_used_at) VALUES(?,?,?,?,?,?,?,?)',[id,project.id,profile,distro,resolved.cwd,'running',now,now])
+ run('INSERT INTO terminal_logs(id,project_id,session_id,command,exit_code,output,created_at) VALUES(?,?,?,?,?,?,?)',[logId,project.id,id,`[pty] ${label}`,null,'',now])
+ run('DELETE FROM terminal_logs WHERE session_id IN (SELECT id FROM terminal_sessions WHERE project_id=? ORDER BY last_used_at DESC LIMIT -1 OFFSET 100)',[project.id])
+ run("DELETE FROM terminal_sessions WHERE project_id=? AND status<>'running' AND id NOT IN (SELECT id FROM terminal_sessions WHERE project_id=? ORDER BY last_used_at DESC LIMIT 100)",[project.id,project.id])
+ ptySessionMeta.set(id,createdMeta)
+ let opened
+ try{opened=service.open({id,projectId:project.id,cwd:resolved.cwd,profile,distro,cols:input?.cols,rows:input?.rows})}catch(error){ptySessionMeta.delete(id);try{run('DELETE FROM terminal_logs WHERE id=?',[logId]);run('DELETE FROM terminal_sessions WHERE id=?',[id])}catch{};throw error}
+ return{...opened,outsideProjectRoot:resolved.outsideProjectRoot}
+})
+ipcMain.handle('terminal:sessions:list',(_,projectId)=>{
+ getProject(projectId)
+ return rows('SELECT * FROM terminal_sessions WHERE project_id=? ORDER BY last_used_at DESC LIMIT 30',[projectId]).map(row=>{
+  const active=ptyService?.get(row.id),log=rows('SELECT output FROM terminal_logs WHERE session_id=? ORDER BY created_at DESC LIMIT 1',[row.id])[0]
+  return{id:row.id,projectId:row.project_id,profile:row.profile,distro:row.distro,cwd:row.cwd,status:active?'running':row.status==='running'?'interrupted':row.status,kind:'pty',createdAt:row.created_at,lastUsedAt:row.last_used_at,output:active?active.output:(log?.output||''),cols:active?.cols||null,rows:active?.rows||null}
+ })
+})
+ipcMain.handle('terminal:sessions:write',(event,id,data)=>{const meta=ptySessionMeta.get(id);if(!meta||meta.ownerId!==event.sender.id)throw new Error('Terminal session is no longer active in this workspace.');const service=getPtyService();if(!service.get(id))throw new Error('Terminal session is no longer running.');service.write(id,data);return true})
+ipcMain.handle('terminal:sessions:resize',(event,id,cols,rowsCount)=>{const meta=ptySessionMeta.get(id);if(!meta||meta.ownerId!==event.sender.id)throw new Error('Terminal session is no longer active in this workspace.');const service=getPtyService();if(!service.get(id))throw new Error('Terminal session is no longer running.');return service.resize(id,cols,rowsCount)})
+ipcMain.handle('terminal:sessions:close',async(event,id)=>{
+ const meta=ptySessionMeta.get(id),service=getPtyService()
+ if(!meta||meta.ownerId!==event.sender.id||!service.get(id))return false
+ const approval=await dialog.showMessageBox({type:'warning',buttons:['Keep session','Stop session'],defaultId:0,cancelId:0,title:'Stop terminal session?',message:`Stop this ${ptyProfileLabel(meta.profile,meta.distro)} PTY session?`,detail:`Working directory: ${meta.cwd}\n\nAny running process in this terminal will be asked to stop.`})
+ if(approval.response!==1)return false
+ meta.closing=true
+ service.close(id,{status:'stopped'})
+ return true
+})
 ipcMain.handle('dialog:open-folder',async()=>{const result=await dialog.showOpenDialog({properties:['openDirectory']});return result.canceled?null:result.filePaths[0]})
 
 
@@ -236,15 +346,76 @@ async function encryptedCredential(value){return credentialStore.encrypt(value)}
 async function decryptedCredential(row){return row.credential_enc?credentialStore.decrypt(row.credential_enc):''}
 function insertEvent(taskId,type,detail=''){run('INSERT INTO ai_task_events(id,task_id,event_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),taskId,type,String(detail).slice(0,2000),new Date().toISOString()])}
 async function cliCheck(provider){const result=await checkCli(provider.provider_type);if(result.status!=='installed')return{status:'not_connected',message:result.message,version:null};const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Send provider test'],defaultId:0,cancelId:0,title:'Test AI provider',message:'Send a short test prompt using this CLI?',detail:'This sends a real model request and may use provider quota or incur charges. No project files are included.'});if(approval.response!==1)return{status:'not_connected',message:`${result.version}. Test request cancelled by user.`,version:result.version};const request=await runCli(provider.provider_type,'Reply with the exact text: NOVA LAB connection verified. Do not inspect or modify files.',{cwd:app.getPath('userData'),timeoutMs:60000});return request.text?{status:'connected',message:`${result.version}. A real CLI model request succeeded.`,version:result.version}:{status:'error',message:`${result.version}. CLI returned no response.`}}
-async function testAiProvider(id){const provider=getAiProvider(id);let result;if(provider.provider_type==='antigravity'||provider.provider_type==='opencode')result=await cliCheck(provider);else if(provider.provider_type!=='ollama'&&!provider.credential_enc)result={status:'authentication_required',message:'Add an API key using the secure credential field.'};else{const key=provider.credential_enc?await decryptedCredential(provider):'';const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),provider.timeout_ms);try{result=await aiEngine.test({...provider,providerType:provider.provider_type,apiKey:key},{signal:controller.signal})}finally{clearTimeout(timer)}}const status=result.status==='connected'?'connected':result.status;run('UPDATE ai_providers SET status=?,status_message=?,last_tested_at=?,updated_at=? WHERE id=?',[status,result.message,new Date().toISOString(),new Date().toISOString(),id]);return{...result,providerId:id}}
+async function cliBridgeCheck(provider){
+ const cliId=agentCliDiscovery.cliIdForProviderType(provider.provider_type)
+ if(!cliId)return{status:'error',message:'Unknown Agent CLI provider type.'}
+ let entry=null
+ try{
+  entry=await resolveAgentCliEntry(cliId,{requireVersion:true})
+  const request=await agentCliBridge.chat(cliId,{messages:[{role:'user',content:'Reply with the exact text: NOVA LAB connection verified. Do not inspect or modify files.'}],cwd:app.getPath('userData'),model:provider.model||'',timeoutMs:Math.min(Number(provider.timeout_ms)||60000,120000)})
+  return request.text?{status:'connected',message:`${entry.version}. A CLI bridge request succeeded.`,version:entry.version}:{status:'error',message:`${entry.version}. CLI returned no response.`,version:entry.version}
+ }catch(error){
+  const resolved=entry||await resolveAgentCliEntry(cliId).catch(()=>null)
+  return{status:'error',message:`${resolved?.version?`${resolved.version}. `:''}${String(error?.message||error)}`.slice(0,1000),version:resolved?.version||null}
+ }
+}
+async function testAiProvider(id){const provider=getAiProvider(id);let result;if(agentCliDiscovery.isCliProviderType(provider.provider_type))result=await cliBridgeCheck(provider);else if(provider.provider_type==='antigravity'||provider.provider_type==='opencode')result=await cliCheck(provider);else if(provider.provider_type!=='ollama'&&!provider.credential_enc)result={status:'authentication_required',message:'Add an API key using the secure credential field.'};else{const key=provider.credential_enc?await decryptedCredential(provider):'';const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),provider.timeout_ms);try{result=await aiEngine.test({...provider,providerType:provider.provider_type,apiKey:key},{signal:controller.signal})}finally{clearTimeout(timer)}}const status=result.status==='connected'?'connected':result.status;run('UPDATE ai_providers SET status=?,status_message=?,last_tested_at=?,updated_at=? WHERE id=?',[status,result.message,new Date().toISOString(),new Date().toISOString(),id]);return{...result,providerId:id}}
 async function createPromptContext(projectId,paths,agent,approved){if(!approved)return{system:'',files:[],excluded:[],chars:0};const project=getProject(projectId),entries=[];for(const relative of Array.isArray(paths)?paths.slice(0,40):[]){const target=await projectPath(projectId,relative);if(!isInside(await fs.realpath(project.root),target))continue;try{const stat=await fs.stat(target);if(!stat.isFile())continue;entries.push({path:relative,content:await fs.readFile(target,'utf8')})}catch{}}const memory=dbRows('SELECT title,content FROM project_memory WHERE project_id=? AND approved=1 ORDER BY updated_at DESC LIMIT 30',[projectId]);const selected=selectContext(entries,{maxChars:Math.min(Number(agent.max_context_chars)||40000,100000)});const blocks=[`Project: ${project.name}`,`Project root: ${project.root}`];if(memory.length)blocks.push('Approved project memory:\n'+memory.map(item=>`- ${item.title}: ${item.content}`).join('\n'));if(selected.included.length)blocks.push('User-selected project files:\n'+selected.included.map(item=>`--- ${item.path} ---\n${item.content}`).join('\n\n'));return{system:blocks.join('\n\n'),files:selected.included.map(item=>item.path),excluded:selected.excluded,chars:selected.chars}}
-async function providerForAgent(agent){if(!agent.provider_id)throw new Error('Configure a provider for this agent first.');const row=getAiProvider(agent.provider_id);if(!row.enabled)throw new Error('This provider is disabled.');if(row.status!=='connected')throw new Error(`${row.name} is ${row.status.replaceAll('_',' ')}. Run a successful connection test first.`);if(row.provider_type==='antigravity'||row.provider_type==='opencode')return{...row,apiKey:''};return{...row,model:agent.model||row.model,apiKey:row.credential_enc?await decryptedCredential(row):''}}
+async function providerForAgent(agent){
+ if(!agent.provider_id)throw new Error('Configure a provider for this agent first.')
+ const row=getAiProvider(agent.provider_id)
+ if(!row.enabled)throw new Error('This provider is disabled.')
+ if(row.status!=='connected')throw new Error(`${row.name} is ${row.status.replaceAll('_',' ')}. Run a successful connection test first.`)
+ if(agentCliDiscovery.isCliProviderType(row.provider_type))return{...row,model:agent.model||row.model,apiKey:''}
+ if(row.provider_type==='antigravity'||row.provider_type==='opencode')return{...row,apiKey:''}
+ return{...row,model:agent.model||row.model,apiKey:row.credential_enc?await decryptedCredential(row):''}
+}
 async function confirmOllamaResources(provider){if(provider.provider_type!=='ollama')return;if(!provider.model)throw new Error('Choose an Ollama model before sending a request.');const permissions=hardwarePermissions(),sample=await hardwareSampler({diskPath:app.getPath('userData'),permissions}),base=require('./ai-engine.cjs').normalizeBase(provider.endpoint,'http://127.0.0.1:11434');let modelSize=null,modelFound=false;try{const response=await fetch(`${base}/api/tags`);if(response.ok){const payload=await response.json(),model=payload.models?.find(item=>item.name===provider.model);modelFound=Boolean(model);modelSize=model?.size??null}}catch{}if(!modelFound)throw new Error(`Ollama model “${provider.model}” was not returned by the local service. Pull it or choose an installed tag first.`);const ram=sample.ram?`${(sample.ram.availableBytes/1024**3).toFixed(2)} GB available of ${(sample.ram.totalBytes/1024**3).toFixed(1)} GB`:'RAM metric permission is off; available memory was not read.',gpu=sample.gpu?`${sample.gpu.name}: ${sample.gpu.percent}% GPU, ${(sample.gpu.vramUsedBytes/1024**3).toFixed(2)} / ${(sample.gpu.vramTotalBytes/1024**3).toFixed(1)} GB VRAM`:'GPU/VRAM data not available or permission is off.',size=modelSize==null?'Installed model file size not returned by Ollama.':`Ollama model file size: ${(modelSize/1024**3).toFixed(2)} GB. This is not a reliable RAM requirement.`;const result=await dialog.showMessageBox({type:'warning',buttons:['Cancel inference','Continue with Ollama'],defaultId:0,cancelId:0,title:'Local AI resource check',message:`Allow Ollama to run ${provider.model}?`,detail:`${ram}\n${gpu}\n${size}\n\nActual memory and acceleration requirements depend on model settings. NOVA LAB cannot guarantee that this model will fit or use GPU acceleration.`});if(result.response!==1)throw new Error('Local AI inference was cancelled after the resource check.')}
-async function invokeAgent(provider,messages,{cwd,signal,onChunk}={}){if(provider.provider_type==='antigravity'||provider.provider_type==='opencode'){const result=await runCli(provider.provider_type,messages.map(message=>`${message.role.toUpperCase()}:\n${message.content}`).join('\n\n'),{cwd,signal,timeoutMs:provider.timeout_ms||180000,model:provider.model||''});return{status:'completed',text:result.text}}let streamed=false;for(let attempt=0;attempt<=Math.max(0,Math.min(5,Number(provider.retry_limit)||0));attempt++){const result=await aiEngine.chat({...provider,providerType:provider.provider_type},messages,{signal,onChunk:chunk=>{streamed=true;onChunk?.(chunk)}});if(streamed||!['offline','service_unavailable','timeout'].includes(result.status)||attempt>=Math.max(0,Math.min(5,Number(provider.retry_limit)||0)))return result}return{status:'error',message:'Provider retry limit reached.'}}
+async function invokeAgent(provider,messages,{cwd,signal,onChunk}={}){
+ if(agentCliDiscovery.isCliProviderType(provider.provider_type)){
+  const cliId=agentCliDiscovery.cliIdForProviderType(provider.provider_type)
+  try{
+   const result=await agentCliBridge.chat(cliId,{messages,cwd:cwd||app.getPath('userData'),model:provider.model||'',signal,timeoutMs:provider.timeout_ms||180000,onDelta:onChunk})
+   return{status:'completed',text:result.text}
+  }catch(error){
+   const status=signal?.aborted?'cancelled':error?.code==='CLI_ABORTED'?'cancelled':error?.code==='CLI_TIMEOUT'?'timeout':'error'
+   return{status,message:String(error?.message||error).slice(0,1000)}
+  }
+ }
+ if(provider.provider_type==='antigravity'||provider.provider_type==='opencode'){
+  const result=await runCli(provider.provider_type,messages.map(message=>`${message.role.toUpperCase()}:\n${message.content}`).join('\n\n'),{cwd,signal,timeoutMs:provider.timeout_ms||180000,model:provider.model||''})
+  return{status:'completed',text:result.text}
+ }
+ let streamed=false
+ for(let attempt=0;attempt<=Math.max(0,Math.min(5,Number(provider.retry_limit)||0));attempt++){
+  const result=await aiEngine.chat({...provider,providerType:provider.provider_type},messages,{signal,onChunk:chunk=>{streamed=true;onChunk?.(chunk)}})
+  if(streamed||!['offline','service_unavailable','timeout'].includes(result.status)||attempt>=Math.max(0,Math.min(5,Number(provider.retry_limit)||0)))return result
+ }
+ return{status:'error',message:'Provider retry limit reached.'}
+}
 function conversationRow(row){return{id:row.id,projectId:row.project_id,title:row.title,createdAt:row.created_at,updatedAt:row.updated_at}}
 ipcMain.handle('ai:providers:list',()=>dbRows('SELECT * FROM ai_providers ORDER BY priority,name').map(aiProviderRow))
-ipcMain.handle('ai:provider:save',async(_,input)=>{const now=new Date().toISOString(),id=input.id||randomUUID(),providerType=String(input.providerType||'');if(!['openai','anthropic','deepseek','google','ollama','compatible','antigravity','opencode'].includes(providerType))throw new Error('Unsupported provider type.');const existing=dbRows('SELECT * FROM ai_providers WHERE id=?',[id])[0];const endpoint=String(input.endpoint||'').trim(),model=String(input.model||'').trim(),name=String(input.name||providerType).trim().slice(0,80);if(!name||name.length>80)throw new Error('Enter a provider name.');if(endpoint&&providerType!=='antigravity'&&providerType!=='opencode')require('./ai-engine.cjs').normalizeBase(endpoint);let credential=existing?.credential_enc||null;if(input.apiKey?.trim())credential=await encryptedCredential(input.apiKey.trim());if(input.clearCredential)credential=null;const status=providerType==='ollama'||providerType==='antigravity'||providerType==='opencode'?'not_connected':credential?'not_connected':'authentication_required';run('INSERT INTO ai_providers(id,provider_type,name,endpoint,model,enabled,priority,timeout_ms,retry_limit,status,status_message,credential_enc,last_tested_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET provider_type=excluded.provider_type,name=excluded.name,endpoint=excluded.endpoint,model=excluded.model,enabled=excluded.enabled,priority=excluded.priority,timeout_ms=excluded.timeout_ms,retry_limit=excluded.retry_limit,status=excluded.status,status_message=excluded.status_message,credential_enc=excluded.credential_enc,updated_at=excluded.updated_at',[id,providerType,name,endpoint,model,input.enabled===false?0:1,Number(input.priority)||100,Math.max(5000,Math.min(600000,Number(input.timeoutMs)||120000)),Math.max(0,Math.min(5,Number(input.retryLimit)||0)),status,'Connection needs testing.',credential,existing?.last_tested_at||null,existing?.created_at||now,now]);return aiProviderRow(getAiProvider(id))})
-ipcMain.handle('ai:provider:delete',async(_,id)=>{const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Delete provider'],defaultId:0,cancelId:0,message:'Delete this provider and its encrypted credential?'});if(answer.response!==1)return false;run('DELETE FROM ai_providers WHERE id=?',[id]);return true})
+ipcMain.handle('ai:provider:save',async(_,input)=>{
+ const now=new Date().toISOString(),id=input.id||randomUUID(),providerType=String(input.providerType||'')
+ const cliTypes=agentCliDiscovery.CLI_CATALOG.map(entry=>entry.providerType)
+ const cliProvider=agentCliDiscovery.isCliProviderType(providerType),legacyCli=providerType==='antigravity'||providerType==='opencode'
+ if(!['openai','anthropic','deepseek','google','ollama','compatible','antigravity','opencode',...cliTypes].includes(providerType))throw new Error('Unsupported provider type.')
+ const existing=dbRows('SELECT * FROM ai_providers WHERE id=?',[id])[0]
+ const endpoint=cliProvider?'':String(input.endpoint||'').trim(),model=String(input.model||'').trim(),name=String(input.name||providerType).trim().slice(0,80)
+ if(!name||name.length>80)throw new Error('Enter a provider name.')
+ if(endpoint&&!legacyCli&&!cliProvider)require('./ai-engine.cjs').normalizeBase(endpoint)
+ let credential=existing?.credential_enc||null
+ if(cliProvider)credential=null
+ else{
+  if(input.apiKey?.trim())credential=await encryptedCredential(input.apiKey.trim())
+  if(input.clearCredential)credential=null
+ }
+ const status=providerType==='ollama'||legacyCli||cliProvider?'not_connected':credential?'not_connected':'authentication_required'
+ const message=cliProvider?'CLI provider saved. Run a connection test to start the approval-gated bridge.':'Connection needs testing.'
+ run('INSERT INTO ai_providers(id,provider_type,name,endpoint,model,enabled,priority,timeout_ms,retry_limit,status,status_message,credential_enc,last_tested_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET provider_type=excluded.provider_type,name=excluded.name,endpoint=excluded.endpoint,model=excluded.model,enabled=excluded.enabled,priority=excluded.priority,timeout_ms=excluded.timeout_ms,retry_limit=excluded.retry_limit,status=excluded.status,status_message=excluded.status_message,credential_enc=excluded.credential_enc,updated_at=excluded.updated_at',[id,providerType,name,endpoint,model,input.enabled===false?0:1,Number(input.priority)||100,Math.max(5000,Math.min(600000,Number(input.timeoutMs)||120000)),Math.max(0,Math.min(5,Number(input.retryLimit)||0)),status,message,credential,existing?.last_tested_at||null,existing?.created_at||now,now])
+ return aiProviderRow(getAiProvider(id))
+})
+ipcMain.handle('ai:provider:delete',async(_,id)=>{getAiProvider(id);const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Delete provider'],defaultId:0,cancelId:0,message:'Delete this provider and its encrypted credential?'});if(answer.response!==1)return false;const row=dbRows('SELECT provider_type FROM ai_providers WHERE id=?',[id])[0];run('DELETE FROM ai_providers WHERE id=?',[id]);const cliId=agentCliDiscovery.cliIdForProviderType(row?.provider_type);if(cliId)agentCliBridge.dispose(cliId);return true})
 ipcMain.handle('ai:provider:test',async(_,id)=>testAiProvider(id))
 ipcMain.handle('ai:agents:list',()=>listAiAgents())
 ipcMain.handle('ai:agent:save',(_,input)=>{const old=getAgent(input.id),providerId=input.providerId||null;if(providerId)getAiProvider(providerId);const capacity=input.capacity===undefined?teamWorkflow.clampCapacity(old.capacity):teamWorkflow.clampCapacity(input.capacity);run('UPDATE ai_agent_profiles SET provider_id=?,model=?,enabled=?,instructions=?,max_context_chars=?,capacity=? WHERE id=?',[providerId,String(input.model||''),input.enabled===false?0:1,String(input.instructions||'').slice(0,8000),Math.min(100000,Math.max(2000,Number(input.maxContextChars)||40000)),capacity,old.id]);return true})
@@ -266,7 +437,7 @@ function getTeamItems(runId){
  for(const file of dbRows(`SELECT item_id,path,status,size,truncated FROM ai_team_item_files WHERE item_id IN (${placeholders}) ORDER BY path`,items.map(item=>item.id)))grouped.get(file.item_id)?.push({path:file.path,status:file.status,size:file.size,truncated:Boolean(file.truncated)})
  return items.map(row=>teamItemDto(row,grouped.get(row.id)||[]))
 }
-function teamRunDto(row){return{id:row.id,projectId:row.project_id,leaderAgentId:row.leader_agent_id,leaderName:row.leader_name||row.leader_agent_id,request:row.request,summary:row.summary,autoApprove:Boolean(row.auto_approve),status:row.status,error:row.error,workerCount:row.worker_count,totalCapacity:row.total_capacity,plannedCount:row.planned_count,createdAt:row.created_at,completedAt:row.completed_at||null,workspaceMode:row.workspace_mode||'none',workspaceStatus:row.workspace_status||'',items:getTeamItems(row.id)}}
+function teamRunDto(row){return{id:row.id,projectId:row.project_id,leaderAgentId:row.leader_agent_id,leaderName:row.leader_name||row.leader_agent_id,request:row.request,summary:row.summary,autoApprove:Boolean(row.auto_approve),status:row.status,error:row.error,workerCount:row.worker_count,totalCapacity:row.total_capacity,plannedCount:row.planned_count,createdAt:row.created_at,completedAt:row.completed_at||null,workspaceMode:row.workspace_mode||'none',workspaceRoot:row.workspace_root||'',workspaceStatus:row.workspace_status||'',items:getTeamItems(row.id)}}
 function getTeamRunRow(runId){const row=dbRows('SELECT r.*,COALESCE(a.name,r.leader_agent_id) AS leader_name FROM ai_team_runs r LEFT JOIN ai_agent_profiles a ON a.id=r.leader_agent_id WHERE r.id=?',[runId])[0];if(!row)throw new Error('Team run not found.');return row}
 function getTeamRunDto(runId){return teamRunDto(getTeamRunRow(runId))}
 async function requestTeamAgent({project,agent,system,user,taskId,label,state,cwd}){
@@ -1083,16 +1254,53 @@ ipcMain.handle('dashboard:metrics',async()=>{
   git:{available:Boolean(gitTool?.installed),version:gitTool?.installed?String(gitTool.version||''):null,message:gitTool?.installed?'Git is available on PATH.':'Git was not detected on PATH.'},
   github:auth,
   android,
-  terminal:{activeSessions:terminalSessions.size,recentCommands:Number(rows('SELECT COUNT(*) AS count FROM terminal_logs')[0]?.count||0)},
+  terminal:{activeSessions:ptyService?.size||0,recentCommands:Number(rows('SELECT COUNT(*) AS count FROM terminal_logs')[0]?.count||0)},
   activity:dashboardActivity(),
  }
 })
 
+function stopPtySessions({ownerId=null,status='stopped'}={}){
+ const now=new Date().toISOString()
+ for(const meta of [...ptySessionMeta.values()]){
+  if(ownerId!==null&&meta.ownerId!==ownerId)continue
+  if(meta.flushTimer){clearTimeout(meta.flushTimer);meta.flushTimer=null}
+  const output=ptyService?.outputFor(meta.id)
+  try{
+   if(output!==undefined)persistPtyOutput(meta,output)
+   run('UPDATE terminal_sessions SET status=?,last_used_at=? WHERE id=?',[status,now,meta.id])
+  }catch{}
+  meta.closeStatus=status
+  meta.closing=true
+  if(ptyService?.get(meta.id)){try{ptyService.close(meta.id,{status})}catch{}}
+  ptySessionMeta.delete(meta.id)
+ }
+}
+function stopAgentCliProcesses(){try{agentCliBridge.disposeAll()}catch{}}
+function shutdownRuntime(status='interrupted'){
+ appIsQuitting=true
+ stopPtySessions({status})
+ try{ptyService?.disposeAll({status})}catch{}
+ stopAgentCliProcesses()
+ try{saveDb()}catch{}
+}
 function createWindow() {
   const window = new BrowserWindow({ width: 1440,height:960,minWidth:920,minHeight:680,backgroundColor:'#0b0b10',title:'NOVA LAB',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true} })
   window.webContents.setWindowOpenHandler(({url})=>{if(url.startsWith('https://'))shell.openExternal(url);return{action:'deny'}})
+  const ownerId=window.webContents.id
+  const cleanup=async(status)=>{stopPtySessions({ownerId,status});try{await agentCliBridge.shutdown()}catch{}}
+  window.webContents.once('render-process-gone',()=>{void cleanup('failed')})
+  window.once('closed',()=>{void cleanup('interrupted')})
   if(process.env.NOVA_DEV_SERVER_URL)window.loadURL(process.env.NOVA_DEV_SERVER_URL);else window.loadFile(path.join(__dirname,'../dist/index.html'))
 }
 app.whenReady().then(async()=>{await initializeDatabase();createWindow();app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow()})}).catch(error=>{console.error('NOVA LAB startup failed',error);app.quit()})
-app.on('before-quit',()=>{appIsQuitting=true;for(const session of terminalSessions.values()){session.closing=true;try{if(database)run("UPDATE terminal_sessions SET status='interrupted',last_used_at=? WHERE id=?",[new Date().toISOString(),session.id])}catch{}if(process.platform==='win32')spawn('taskkill.exe',['/PID',String(session.child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});else if(session.child.pid)try{process.kill(-session.child.pid,'SIGTERM')}catch{session.child.kill('SIGTERM')}}})
-app.on('window-all-closed',()=>{saveDb();if(process.platform!=='darwin')app.quit()})
+let quitShutdownStarted=false
+app.on('before-quit',(event)=>{
+ if(quitShutdownStarted){shutdownRuntime('interrupted');return}
+ quitShutdownStarted=true
+ event.preventDefault()
+ appIsQuitting=true
+ stopPtySessions({status:'interrupted'})
+ try{ptyService?.disposeAll({status:'interrupted'})}catch{}
+ Promise.resolve(agentCliBridge.shutdown()).catch(()=>{}).finally(()=>{try{saveDb()}catch{};app.quit()})
+})
+app.on('window-all-closed',()=>{if(process.platform!=='darwin'){app.quit()}else{stopPtySessions({status:'interrupted'});try{ptyService?.disposeAll({status:'interrupted'})}catch{};void agentCliBridge.shutdown().catch(()=>{});saveDb()}})
