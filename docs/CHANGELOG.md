@@ -10,6 +10,8 @@ The canonical changelog, including all earlier releases, is [../CHANGELOG.md](..
 - Adds host tests for discovery, the bridge (fake JSON-RPC server, timeout, abort, errors, approval caching, Windows wrapper/taskkill), and PTY (cwd rules, real spawn/output/resize/exit/limit/cleanup), plus Windows packaging `asarUnpack` and smoke checks for unpacked `node-pty` native files.
 - Not verified in this environment: real stock CLI invocations or auth flows (upstream CLIs are not verified to implement the bridge protocol), real PTY interaction in the packaged Windows GUI, and live provider accounts.
 
+- Windows x64 verification: branch run [50986184517](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50986184517) and tag run [50987904885](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50987904885) passed with 169 passed / 6 skipped tests, NSIS/portable packaging, unpacked `node-pty` checks, installer smoke, and release asset checksum verification. Exact asset sizes/digests are in [RELEASE_REPORT.md](RELEASE_REPORT.md).
+
 ## 0.5.2 — Update check and manual download
 
 - Adds a lightweight update check with no silent auto-update, no `electron-updater`, no installer execution, and no new runtime dependencies: **Tools → Updates** shows the current version, a **Check for updates** button, and manual-download messaging.
