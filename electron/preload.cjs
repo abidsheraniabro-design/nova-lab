@@ -41,5 +41,6 @@ contextBridge.exposeInMainWorld('nova', Object.freeze({
     createPull:input=>ipcRenderer.invoke('github:create-pull',input)
   }),
   dashboard:Object.freeze({metrics:()=>ipcRenderer.invoke('dashboard:metrics')}),
+  update:Object.freeze({check:options=>ipcRenderer.invoke('update:check',options),openRelease:url=>ipcRenderer.invoke('update:open-release',url)}),
   dialog:Object.freeze({openFolder:()=>ipcRenderer.invoke('dialog:open-folder')}),
 }))

@@ -45,6 +45,7 @@ jobs:
           node --check electron/dashboard-services.cjs
           node --check electron/android-services.cjs
           node --check electron/backend-services.cjs
+          node --check electron/update-check.cjs
 
       - name: TypeScript and renderer production build
         run: pnpm build

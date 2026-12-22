@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2 — Update check and manual download
+
+- Adds a lightweight, honest update check with no silent auto-update, no `electron-updater`, no installer execution, and no new runtime dependencies. The renderer adds **Tools → Updates**, showing the current version, a **Check for updates** button, and clear manual-download messaging.
+- Adds `electron/update-check.cjs`: unauthenticated `GET /repos/abidsheraniabro-design/nova-lab/releases/latest` with `User-Agent: NOVA-LAB/<version>`, an 8-second timeout (AbortController plus race), and no tokens, cookies, or analytics. Parses `tag_name` after stripping `v`, compares versions with semver-safe precedence, never offers a prerelease to a stable install (a prerelease is considered only when the installed version is also a prerelease), and always returns `{ status: 'up-to-date' | 'update-available' | 'error', latestVersion, releaseUrl, assets, ... }` without throwing.
+- Caches successful results in memory for 24 hours; the main process also stores the last successful result in the local settings table so app-start checks reuse it across relaunches within the same window. Errors are not cached. Manual checks force a fresh request.
+- Adds narrow IPC (`update:check`, `update:open-release`) and a preload bridge (`window.nova.update.check/openRelease`). Release URLs are built from the repository and validated tag (never from response `html_url`), and `update:open-release` rejects anything except HTTPS URLs under `https://github.com/abidsheraniabro-design/nova-lab/releases` before calling `shell.openExternal`.
+- Adds a one-time silent app-start check (errors ignored) with an update badge in the sidebar, and an Updates panel showing the latest version, release notes/open-download buttons, asset names/sizes, and the notice “Manual download — this app does not auto-install updates.” Up-to-date shows a short confirmation; errors show a non-blocking message with a **View releases** button.
+- Adds `tests/update-check.test.ts` covering newer/same/older versions, prerelease rules, malformed JSON, invalid payloads, HTTP/network errors, stalled-request timeout, 24-hour cache skip/refresh/force, error non-caching, and the release URL allowlist/hostile `html_url` rejection with mocked fetch and no real network calls.
+- Adds the workflow `node --check electron/update-check.cjs` step, README **Updates** section, known-limitations/security notes, and v0.5.2 docs. The public Windows release remains unsigned (no code-signing certificate); live API checks from the packaged app, the browser-open flow, and GUI click-through are not verified in this environment.
+
 ## 0.5.0 — Android SDK/signing and Prompt-to-App backend generation
 
 - Adds **Android SDK & Release Signing** to the Android tab: inspects `ANDROID_SDK_ROOT`/`ANDROID_HOME`, `JAVA_HOME`, and `PATH` for platforms, build-tools, `apksigner`, `keytool`, `adb`, and `sdkmanager` (read-only; nothing is installed), verifies APK signatures with `apksigner verify --verbose --print-certs`, and signs a project APK with an existing keystore after a native approval dialog.

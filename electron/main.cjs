@@ -21,6 +21,7 @@ const gitServices=require('./git-services.cjs')
 const dashboardServices=require('./dashboard-services.cjs')
 const androidServices=require('./android-services.cjs')
 const backendServices=require('./backend-services.cjs')
+const updateCheck=require('./update-check.cjs')
 const credentialStore=createCredentialStore(safeStorage)
 const aiEngine=createAIEngine()
 const hardwareSampler=phase4.createHardwareSampler()
@@ -163,6 +164,32 @@ ipcMain.handle('projects:search', (_, query) => { const q=String(query); return 
 ipcMain.handle('settings:get', (_, key) => { const row=rows('SELECT value FROM settings WHERE key=?',[key])[0]; return row ? JSON.parse(row.value) : null })
 ipcMain.handle('settings:set', (_, key, value) => { run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',[String(key),JSON.stringify(value)]); return true })
 ipcMain.handle('app:system-summary',()=>phase4.createSystemSummary({osModule:os,platform:process.platform}))
+const UPDATE_CACHE_KEY='updateCheckCache'
+function readStoredUpdateResult(){
+ try{
+  const row=rows('SELECT value FROM settings WHERE key=?',[UPDATE_CACHE_KEY])[0]
+  if(!row)return null
+  const stored=JSON.parse(row.value)
+  if(!stored||typeof stored.at!=='number'||!stored.result)return null
+  if(Date.now()-stored.at>=updateCheck.CACHE_TTL_MS)return null
+  if(stored.result.currentVersion!==app.getVersion())return null
+  return stored.result
+ }catch{return null}
+}
+ipcMain.handle('update:check',async(_,options)=>{
+ const force=Boolean(options?.force)
+ if(!force){const stored=readStoredUpdateResult();if(stored)return{...stored,cached:true}}
+ const result=await updateCheck.checkForUpdate({currentVersion:app.getVersion(),repo:updateCheck.DEFAULT_REPO,force})
+ if(result.status!=='error'){
+  try{run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',[UPDATE_CACHE_KEY,JSON.stringify({at:Date.now(),result})])}catch{}
+ }
+ return result
+})
+ipcMain.handle('update:open-release',async(_,url)=>{
+ const target=updateCheck.resolveOpenReleaseUrl(url)
+ await shell.openExternal(target)
+ return true
+})
 ipcMain.handle('project-settings:get', (_, id, key) => {getProject(id);const row=rows('SELECT value FROM project_settings WHERE project_id=? AND key=?',[id,key])[0];return row?JSON.parse(row.value):null})
 ipcMain.handle('project-settings:set', (_, id,key,value)=>{getProject(id);run('INSERT INTO project_settings(project_id,key,value) VALUES(?,?,?) ON CONFLICT(project_id,key) DO UPDATE SET value=excluded.value',[id,String(key),JSON.stringify(value)]);return true})
 ipcMain.handle('files:list', async (_, id) => listFiles(await fs.realpath(getProject(id).root)))
