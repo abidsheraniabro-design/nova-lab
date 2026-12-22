@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createAgentCliBridgeManager } from '../electron/agent-cli-bridge.cjs'
 
+const realpath = (target: string): string => (fs.realpathSync.native ? fs.realpathSync.native(target) : fs.realpathSync(target))
 const tempDirs: string[] = []
 function tempDir(prefix = 'nova-bridge-'): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -17,7 +18,7 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 
-const NODE_BIN = fs.realpathSync(process.execPath)
+const NODE_BIN = realpath(process.execPath)
 
 // Tiny JSON-RPC 2.0 line-delimited echo server used as a fake agent CLI.
 const SERVER_SCRIPT = `
@@ -280,7 +281,7 @@ describe('Agent CLI bridge manager (fake JSON-RPC server)', () => {
     const dir = tempDir()
     const shim = path.join(dir, 'claude shim.cmd')
     fs.writeFileSync(shim, '@echo off\r\n')
-    const realShim = fs.realpathSync(shim)
+    const realShim = realpath(shim)
     const spawnCalls: { command: string; args: string[]; options: Record<string, unknown> }[] = []
     let currentChild: ReturnType<typeof createFakeChild> | null = null
 
@@ -372,7 +373,7 @@ describe('Agent CLI bridge manager (fake JSON-RPC server)', () => {
       expect(launch.command).toBe('C:\\Windows\\System32\\cmd.exe')
       expect(launch.args.slice(0, 4)).toEqual(['/d', '/s', '/v:off', '/c'])
       expect(launch.args[4]).toBe(`call "${realShim}" --nova-lab-bridge`)
-      expect(launch.options).toMatchObject({ shell: false, windowsHide: true, detached: false, cwd: fs.realpathSync(process.cwd()) })
+      expect(launch.options).toMatchObject({ shell: false, windowsHide: true, detached: false, cwd: realpath(process.cwd()) })
       const env = launch.options.env as Record<string, string>
       expect(env).toMatchObject({ Path: dir, SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\System32\\cmd.exe', NOVA_LAB_BRIDGE_MODE: '1' })
       expect(env.OPENAI_API_KEY).toBeUndefined()

@@ -14,6 +14,7 @@ import {
 } from '../electron/terminal-pty.cjs'
 import { redactTerminalLog } from '../electron/phase4-services.cjs'
 
+const realpath = (target: string): string => (fs.realpathSync.native ? fs.realpathSync.native(target) : fs.realpathSync(target))
 const tempDirs: string[] = []
 function tempDir(prefix = 'nova-pty-'): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -78,7 +79,7 @@ describe('PTY working directory resolution', () => {
   it('uses the canonical project root when no workspace is selected', async () => {
     const project = tempDir('nova-project-')
     const result = await resolvePtyCwd({ projectRoot: project })
-    expect(result).toEqual({ cwd: fs.realpathSync(project), projectRoot: fs.realpathSync(project), workspace: false, outsideProjectRoot: false })
+    expect(result).toEqual({ cwd: realpath(project), projectRoot: realpath(project), workspace: false, outsideProjectRoot: false })
   })
 
   it('accepts project-contained agent workspaces without an outside warning', async () => {
@@ -86,7 +87,7 @@ describe('PTY working directory resolution', () => {
     const worktree = path.join(project, 'worktrees', 'run-1')
     fs.mkdirSync(worktree, { recursive: true })
     const result = await resolvePtyCwd({ projectRoot: project, workspaceRoot: worktree })
-    expect(result).toMatchObject({ cwd: fs.realpathSync(worktree), workspace: true, outsideProjectRoot: false })
+    expect(result).toMatchObject({ cwd: realpath(worktree), workspace: true, outsideProjectRoot: false })
   })
 
   it('allows registered active agent workspaces outside the project and flags them for explicit approval', async () => {
@@ -94,7 +95,7 @@ describe('PTY working directory resolution', () => {
     const outside = tempDir('nova-agent-workspace-')
     await expect(resolvePtyCwd({ projectRoot: project, workspaceRoot: outside })).rejects.toMatchObject({ code: 'WORKSPACE_NOT_ACTIVE' })
     const result = await resolvePtyCwd({ projectRoot: project, workspaceRoot: outside, activeWorkspaceRoots: [outside] })
-    expect(result).toEqual({ cwd: fs.realpathSync(outside), projectRoot: fs.realpathSync(project), workspace: true, outsideProjectRoot: true })
+    expect(result).toEqual({ cwd: realpath(outside), projectRoot: realpath(project), workspace: true, outsideProjectRoot: true })
   })
 
   it.skipIf(process.platform === 'win32')('rejects a symlink inside the project that resolves outside, even to an active workspace', async () => {
@@ -149,7 +150,7 @@ describe.skipIf(process.platform === 'win32')('real PTY sessions through node-pt
     })
     try {
       const opened = service.open({ id: 'live', projectId: 'proj', cwd: dir, profile: 'bash', cols: 80, rows: 24 })
-      expect(opened).toMatchObject({ id: 'live', projectId: 'proj', profile: 'bash', cwd: fs.realpathSync(dir), status: 'running', cols: 80, rows: 24 })
+      expect(opened).toMatchObject({ id: 'live', projectId: 'proj', profile: 'bash', cwd: realpath(dir), status: 'running', cols: 80, rows: 24 })
       expect(opened.pid).toBeGreaterThan(0)
       expect(service.size).toBe(1)
       expect(service.list()).toHaveLength(1)

@@ -205,7 +205,7 @@ class TerminalPtyService {
     if (this.sessions.size >= this.maxSessions) throw ptyError('PTY_LIMIT', `Up to ${this.maxSessions} terminal sessions can be active at once. Stop one before opening another.`)
     let resolvedCwd
     try {
-      resolvedCwd = fs.realpathSync(cwd)
+      resolvedCwd = fs.realpathSync.native ? fs.realpathSync.native(cwd) : fs.realpathSync(cwd)
     } catch {
       throw ptyError('PTY_CWD_NOT_FOUND', 'The terminal working directory does not exist or cannot be resolved.')
     }

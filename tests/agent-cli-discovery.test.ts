@@ -13,6 +13,7 @@ import {
   sanitizeCliEnv,
 } from '../electron/agent-cli-discovery.cjs'
 
+const realpath = (target: string): string => (fs.realpathSync.native ? fs.realpathSync.native(target) : fs.realpathSync(target))
 const tempDirs: string[] = []
 function tempDir(prefix = 'nova-cli-'): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -87,14 +88,14 @@ describe('agent CLI discovery', () => {
       env,
       resolver: '/usr/bin/which',
       execFileImpl,
-      versions: { claude: { binaryPath: fs.realpathSync(claude), version: '1.2.3' }, codex: { binaryPath: '/somewhere/else/codex', version: '9.9.9' } },
+      versions: { claude: { binaryPath: realpath(claude), version: '1.2.3' }, codex: { binaryPath: '/somewhere/else/codex', version: '9.9.9' } },
     })
     expect(results.map((entry: { id: string }) => entry.id)).toEqual(['claude', 'codex', 'opencode', 'agy', 'dsh'])
     for (const entry of results) {
       expect(entry.available).toBe(true)
       expect(entry.source).toBe('path')
       expect(entry.error).toBeUndefined()
-      expect(entry.binaryPath).toBe(fs.realpathSync(entry.binaryPath))
+      expect(entry.binaryPath).toBe(realpath(entry.binaryPath))
     }
     expect(results[0].providerType).toBe('claude-cli')
     expect(results[2].providerType).toBe('opencode-cli')
@@ -162,7 +163,7 @@ describe('agent CLI discovery', () => {
   it('uses an override path without PATH lookup and keys cached versions to that path', async () => {
     const dir = tempDir()
     const binary = executable(dir, 'claude')
-    const real = fs.realpathSync(binary)
+    const real = realpath(binary)
     const { calls, execFileImpl } = resolverMock({})
     const matched = await discoverAgentClis({
       platform: 'linux',
@@ -255,7 +256,7 @@ describe('agent CLI discovery', () => {
     })
     expect(version).toBe('2.1.0 (Claude Code)')
     expect(calls).toHaveLength(1)
-    expect(calls[0].file).toBe(fs.realpathSync(binary))
+    expect(calls[0].file).toBe(realpath(binary))
     expect(calls[0].args).toEqual(['--version'])
     expect(calls[0].options).toMatchObject({ shell: false, windowsHide: true, timeout: 1234 })
     const env = calls[0].options.env as Record<string, string>

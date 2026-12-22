@@ -4,9 +4,13 @@ const fs=require('node:fs')
 function isInside(root,target){const relative=path.relative(root,target);return relative===''||(!relative.startsWith(`..${path.sep}`)&&relative!=='..'&&!path.isAbsolute(relative))}
 function safeProjectName(value){const name=String(value||'').trim();if(!name||name.length>80||/[<>:"/\\|?*]/.test(name)||[...name].some(character=>character.charCodeAt(0)<32)||name==='.'||name==='..')throw new Error('Enter a valid project or file name.');return name}
 
+function realpathSync(target){
+ return fs.realpathSync.native ? fs.realpathSync.native(target) : fs.realpathSync(target)
+}
+
 function canonicalPath(target,label='path'){
  if(typeof target!=='string'||!target.trim()||target.includes('\0'))throw new Error(`A valid ${label} is required.`)
- try{return fs.realpathSync(target)}catch(error){throw Object.assign(new Error(`The ${label} does not exist or cannot be resolved.`),{code:'PATH_NOT_FOUND',cause:error})}
+ try{return realpathSync(target)}catch(error){throw Object.assign(new Error(`The ${label} does not exist or cannot be resolved.`),{code:'PATH_NOT_FOUND',cause:error})}
 }
 
 function isDirectory(target){try{return fs.statSync(target).isDirectory()}catch{return false}}
@@ -27,16 +31,16 @@ function canonicalInside(root,target,message='Path resolves outside the allowed 
 function escapeRootsFor(candidate,allowedRoots=[]){
  const roots=[]
  const candidateDirectory=path.dirname(path.resolve(candidate))
- try{roots.push(fs.realpathSync(candidateDirectory))}catch{roots.push(candidateDirectory)}
+ try{roots.push(realpathSync(candidateDirectory))}catch{roots.push(candidateDirectory)}
  for(const root of allowedRoots){
   if(typeof root!=='string'||!root.trim())continue
-  try{roots.push(fs.realpathSync(root))}catch{roots.push(path.resolve(root))}
+  try{roots.push(realpathSync(root))}catch{roots.push(path.resolve(root))}
  }
  return roots
 }
 
 function assertNoSymlinkEscape(candidate,canonicalTarget,allowedRoots=[]){
- const target=canonicalTarget||fs.realpathSync(candidate)
+ const target=canonicalTarget||realpathSync(candidate)
  const roots=escapeRootsFor(candidate,allowedRoots)
  if(!roots.some(root=>isInside(root,target)))throw Object.assign(new Error('CLI path is a symbolic link that resolves outside its allowed folder.'),{code:'SYMLINK_ESCAPE'})
  return target
