@@ -144,9 +144,12 @@ describe('full-control tool executor and agent loop', () => {
     expect(first.ok).toBe(true)
     expect(ctx.mode).toBe('allow_all')
     expect(modes).toEqual(['allow_all'])
+    const startedFile = path.join(root, 'started.txt')
+    fs.writeFileSync(path.join(root, 'sleep.js'), `require('node:fs').writeFileSync(${JSON.stringify(startedFile)}, 'ok');setTimeout(()=>{},60000)`)
     const controller = new AbortController()
-    const commandPromise = tools.execute('run_command', { command: `node -e "setTimeout(()=>{},60000)"` }, { ...ctx, signal: controller.signal, commandTimeoutMs: 60000 })
-    await sleep(150)
+    const commandPromise = tools.execute('run_command', { command: 'node sleep.js' }, { ...ctx, signal: controller.signal, commandTimeoutMs: 60000 })
+    for (let attempt = 0; attempt < 150 && !fs.existsSync(startedFile); attempt++) await sleep(20)
+    expect(fs.existsSync(startedFile)).toBe(true)
     controller.abort()
     const cancelled = await commandPromise
     expect(cancelled.ok).toBe(false)
@@ -218,6 +221,7 @@ describe('screenshot, git snapshots and CLI auth helpers', () => {
     const root = realpath(tempDir())
     const run = (args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
     run(['init'])
+    run(['config', 'core.autocrlf', 'false'])
     run(['config', 'user.email', 'test@example.com'])
     run(['config', 'user.name', 'Nova Test'])
     fs.writeFileSync(path.join(root, 'app.txt'), 'original\n')
@@ -231,7 +235,7 @@ describe('screenshot, git snapshots and CLI auth helpers', () => {
     fs.writeFileSync(path.join(root, 'app.txt'), 'after task\n')
     const restored = await restoreGitSnapshot({ projectRoot: root, commitSha: snapshot.commitSha })
     expect(restored.restored).toBe(true)
-    expect(fs.readFileSync(path.join(root, 'app.txt'), 'utf8')).toBe('before task\n')
+    expect(fs.readFileSync(path.join(root, 'app.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('before task\n')
   })
 
   it('detects CLI command auth status and persists encrypted token configs', async () => {
