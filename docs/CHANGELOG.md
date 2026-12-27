@@ -2,6 +2,13 @@
 
 The canonical changelog, including all earlier releases, is [../CHANGELOG.md](../CHANGELOG.md).
 
+## 0.6.2 — Full-control agent flow, CLI install/sign-in, permissions and audit
+
+- Adds per-user CLI install (official Claude/Codex/OpenCode downloads, progress, verification, uninstall), CLI browser sign-in/token flows, and provider OAuth (loopback + state + PKCE + encrypted tokens + silent refresh). Provider cards expose Install → Sign in → Signed in → Ready.
+- Rewrites chat execution as a multi-step agent loop with terminal/file/directory/screenshot/git-snapshot tools, `[ Ask First | Allow All ]` toggle, inline approval cards with Allow All from now, Cancel that kills commands/CLIs and preserves partial output, and protected paths enforced in every mode.
+- Adds audit log, pre-task git snapshots with restore, screenshot capture to `.nova/screenshots`, Agent settings tab (global default, protected paths, audit viewer, snapshots), migration 10, preload types/events, workflow syntax checks, and tests (`tests/agent-full-control.test.ts`, `tests/oauth-service.test.ts`). Version bumped to `0.6.2`.
+- Not verified: real upstream CLI install/auth invocations, live OAuth client exchange, and packaged Windows GUI click-through. See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [RELEASE_REPORT.md](RELEASE_REPORT.md).
+
 ## 0.6.1 — Packaged renderer asset fix
 
 - Sets Vite `base: './'` and makes `index.html` load `./favicon.svg`, fixing blank/unstyled packaged Electron windows that requested `/assets/...` under `file://`.

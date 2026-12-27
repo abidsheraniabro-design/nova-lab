@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, ipcMain, dialog, safeStorage } = require('electron')
+const { app, BrowserWindow, shell, ipcMain, dialog, safeStorage, desktopCapturer, screen } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
 const { existsSync } = require('node:fs')
@@ -23,6 +23,17 @@ const androidServices=require('./android-services.cjs')
 const backendServices=require('./backend-services.cjs')
 const updateCheck=require('./update-check.cjs')
 const agentCliDiscovery=require('./agent-cli-discovery.cjs')
+const agentCliRegistry=require('./agent-cli-registry.cjs')
+const { CliInstaller }=require('./agent-cli-installer.cjs')
+const { AgentCliAuthManager }=require('./agent-cli-auth.cjs')
+const { createOAuthService, describeOAuthProviders }=require('./oauth-service.cjs')
+const { ProviderAuthService }=require('./provider-auth-service.cjs')
+const { PermissionEngine, ApprovalManager, normalizeMode }=require('./permission-engine.cjs')
+const { createToolExecutor }=require('./agent-tools.cjs')
+const { electronDesktopCapture, takeScreenshot }=require('./screenshot-tool.cjs')
+const { createGitSnapshot, restoreGitSnapshot }=require('./task-snapshot.cjs')
+const { AgentLoop, buildAgentSystemPrompt }=require('./agent-loop.cjs')
+const { runCliAgentTurn }=require('./agent-cli-runner.cjs')
 const { createAgentCliBridgeManager } = require('./agent-cli-bridge.cjs')
 const terminalPty=require('./terminal-pty.cjs')
 const credentialStore=createCredentialStore(safeStorage)
@@ -35,6 +46,45 @@ let ptyService=null
 let ptyServiceError=null
 const AGENT_CLI_OVERRIDES_KEY='agentCliOverrides'
 const AGENT_CLI_VERSIONS_KEY='agentCliVersions'
+const AGENT_PERMISSION_DEFAULT_KEY='agentPermissionDefault'
+const AGENT_PROTECTED_PATHS_KEY='agentProtectedPaths'
+const AGENT_GIT_SNAPSHOT_KEY='agentGitSnapshot'
+let cliInstallerService=null
+let agentCliAuthService=null
+const permissionEngine=new PermissionEngine({platform:process.platform,env:process.env})
+const approvalManager=new ApprovalManager({
+ onRequest:approval=>{recordApprovalPending(approval);broadcastToWindows('agent:approval-request',approval)},
+ onResolved:approval=>{recordApprovalResolved(approval);broadcastToWindows('agent:approval-resolved',approval)},
+})
+const oauthService=createOAuthService({credentialStore,openExternal:url=>shell.openExternal(url),env:process.env})
+const providerAuthService=new ProviderAuthService({
+ oauth:oauthService,
+ credentialStore,
+ store:{
+  get:providerType=>rows('SELECT * FROM provider_auth WHERE provider_type=?',[providerType])[0]||null,
+  list:()=>rows('SELECT * FROM provider_auth ORDER BY provider_type'),
+  upsert:row=>{run('INSERT INTO provider_auth(provider_type,access_token_enc,refresh_token_enc,token_type,scope,expires_at,account,status,status_message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(provider_type) DO UPDATE SET access_token_enc=excluded.access_token_enc,refresh_token_enc=excluded.refresh_token_enc,token_type=excluded.token_type,scope=excluded.scope,expires_at=excluded.expires_at,account=excluded.account,status=excluded.status,status_message=excluded.status_message,updated_at=excluded.updated_at',[row.provider_type,row.access_token_enc,row.refresh_token_enc,row.token_type,row.scope,row.expires_at,row.account,row.status,row.status_message,row.created_at,row.updated_at]);return row},
+  delete:providerType=>run('DELETE FROM provider_auth WHERE provider_type=?',[providerType]),
+ },
+})
+const desktopCapture=electronDesktopCapture({desktopCapturer,screen})
+function broadcastToWindows(channel,payload){for(const window of BrowserWindow.getAllWindows()){if(window.isDestroyed())continue;try{window.webContents.send(channel,payload)}catch{}}}
+function recordApprovalPending(approval){if(!database)return;try{run('INSERT OR REPLACE INTO agent_approvals(id,project_id,conversation_id,task_id,kind,title,detail,target,preview,status,decision,created_at,resolved_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',[approval.id,approval.projectId,approval.conversationId,approval.taskId,approval.kind,approval.title,approval.detail,approval.target,approval.preview,'pending',null,approval.createdAt,null])}catch{}}
+function recordApprovalResolved(approval){if(!database)return;try{run('UPDATE agent_approvals SET status=?,decision=?,resolved_at=? WHERE id=?',[approval.status||'resolved',approval.decision||null,new Date().toISOString(),approval.id])}catch{}}
+function persistAudit(entry){if(!database)return;const record={id:entry.id||randomUUID(),projectId:entry.projectId||null,conversationId:entry.conversationId||null,taskId:entry.taskId||null,actionType:String(entry.actionType||'action'),target:String(entry.target||'').slice(0,2000),detail:String(entry.detail||'').slice(0,4000),decision:String(entry.decision||'allowed'),createdAt:entry.createdAt||new Date().toISOString()};try{run('INSERT INTO audit_log(id,project_id,conversation_id,task_id,action_type,target,detail,decision,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[record.id,record.projectId,record.conversationId,record.taskId,record.actionType,record.target,record.detail,record.decision,record.createdAt])}catch{}return record}
+function auditRow(row){return{id:row.id,projectId:row.project_id||null,conversationId:row.conversation_id||null,taskId:row.task_id||null,actionType:row.action_type,target:row.target,detail:row.detail,decision:row.decision,createdAt:row.created_at}}
+function getGlobalPermissionMode(){return normalizeMode(settingJson(AGENT_PERMISSION_DEFAULT_KEY,'ask'),'ask')}
+function getPreTaskGitSnapshot(){return settingJson(AGENT_GIT_SNAPSHOT_KEY,false)===true}
+function syncAgentSettings(){const custom=settingJson(AGENT_PROTECTED_PATHS_KEY,[]);permissionEngine.setCustomProtectedPaths(Array.isArray(custom)?custom:[])}
+function agentSettingsSnapshot(){return{defaultPermissionMode:getGlobalPermissionMode(),protectedPaths:permissionEngine.protectedPaths(),defaultProtectedPaths:permissionEngine.defaultProtectedPaths,customProtectedPaths:permissionEngine.customProtectedPaths,preTaskGitSnapshot:getPreTaskGitSnapshot()}}
+function getConversationPermission(conversationId){const row=conversationId?rows('SELECT permission_mode FROM ai_conversations WHERE id=?',[conversationId])[0]:null;const globalMode=getGlobalPermissionMode(),stored=row?.permission_mode;return{conversationId:conversationId||null,globalMode,conversationMode:stored||null,mode:normalizeMode(stored,globalMode)}}
+function setConversationPermission(conversationId,mode){const next=mode==='allow_all'||mode==='ask'?mode:null;if(!next)throw new Error('Permission mode must be ask or allow_all.');if(conversationId)run('UPDATE ai_conversations SET permission_mode=? WHERE id=?',[next,conversationId]);else writeSettingJson(AGENT_PERMISSION_DEFAULT_KEY,next);return getConversationPermission(conversationId)}
+function getCliInstaller(){if(!cliInstallerService)cliInstallerService=new CliInstaller({userData:app.getPath('userData'),onProgress:event=>broadcastToWindows('agent:cli-progress',event)});return cliInstallerService}
+function getCliAuth(){if(!agentCliAuthService)agentCliAuthService=new AgentCliAuthManager({resolveBinary:async cliId=>{const entry=await resolveAgentCliEntry(cliId);return entry.binaryPath},credentialStore,platform:process.platform,env:process.env,openExternal:url=>shell.openExternal(url),onEvent:event=>broadcastToWindows('agent:cli-auth-event',event)});return agentCliAuthService}
+async function installedCliMap(){const result={};for(const entry of agentCliDiscovery.CLI_CATALOG){const meta=await getCliInstaller().readInstalled(entry.id).catch(()=>null);if(meta)result[entry.id]=meta}return result}
+async function discoverCliEntries(ids){return agentCliDiscovery.discoverAgentClis({platform:process.platform,env:process.env,overrides:agentCliOverrides(),versions:agentCliVersions(),installed:await installedCliMap(),allowedOverrideRoots:[getCliInstaller().cliRoot],...ids?{ids}:{}})}
+async function createProjectSnapshot({projectId,conversationId=null,taskId=null}){const project=getProject(projectId);const snapshot=await createGitSnapshot({projectRoot:project.root,taskId:taskId||randomUUID()});const record={id:randomUUID(),projectId,conversationId,taskId,method:snapshot.method||'none',ref:snapshot.ref||null,commitSha:snapshot.commitSha||null,dirty:snapshot.dirty?1:0,createdAt:new Date().toISOString()};run('INSERT INTO task_snapshots(id,project_id,conversation_id,task_id,method,ref,commit_sha,dirty,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[record.id,record.projectId,record.conversationId,record.taskId,record.method,record.ref,record.commitSha,record.dirty,record.createdAt]);return{...snapshot,id:record.id,createdAt:record.createdAt}}
+function snapshotRow(row){return{id:row.id,projectId:row.project_id,conversationId:row.conversation_id||null,taskId:row.task_id||null,method:row.method,ref:row.ref||null,commitSha:row.commit_sha||null,dirty:Boolean(row.dirty),createdAt:row.created_at}}
 const agentCliBridge=createAgentCliBridgeManager({
  platform:process.platform,
  env:process.env,
@@ -89,7 +139,21 @@ function settingJson(key,fallback){try{const row=rows('SELECT value FROM setting
 function writeSettingJson(key,value){run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',[key,JSON.stringify(value)])}
 function agentCliOverrides(){const raw=settingJson(AGENT_CLI_OVERRIDES_KEY,{}),result={};if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const entry of agentCliDiscovery.CLI_CATALOG){const value=raw[entry.id];if(typeof value==='string'&&value.trim())result[entry.id]=value.trim()}return result}
 function agentCliVersions(){const raw=settingJson(AGENT_CLI_VERSIONS_KEY,{});return raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}}
-async function listAgentClis(){return agentCliDiscovery.discoverAgentClis({platform:process.platform,env:process.env,overrides:agentCliOverrides(),versions:agentCliVersions()})}
+const cliAuthStatusCache=new Map()
+async function decorateAgentClis(entries){
+ const result=[]
+ for(const entry of entries){
+  const runtime=agentCliRegistry.runtimeFor(entry.id)
+  const cached=cliAuthStatusCache.get(entry.id)
+  const auth=entry.available&&cached?cached:null
+  result.push({...entry,providerType:entry.providerType,installSupported:agentCliRegistry.isInstallSupported(entry.id,process.platform),manualInstall:Boolean(runtime.install.manualOnly),installed:entry.source==='installed',authMode:runtime.auth.mode,authChecked:Boolean(auth),signedIn:Boolean(auth?.signedIn),authStatus:auth?{signedIn:Boolean(auth.signedIn),account:auth.account||'',message:auth.message||'',method:auth.method||runtime.auth.mode}:null,ready:Boolean(entry.available&&auth?.signedIn)})
+ }
+ return result
+}
+async function listAgentClis(){
+ const entries=await discoverCliEntries()
+ return decorateAgentClis(entries)
+}
 async function ensureAgentCliVersion(entry,{force=false}={}){
  if(entry.version&&!force)return entry.version
  const approval=await dialog.showMessageBox({type:'question',buttons:['Cancel','Check version'],defaultId:0,cancelId:0,title:`Check ${entry.name} version`,message:`Run ${entry.name} with --version?`,detail:`Binary: ${entry.binaryPath}\n\nThis runs only the fixed --version probe. No prompt, project file, or credential is sent.`})
@@ -101,7 +165,7 @@ async function ensureAgentCliVersion(entry,{force=false}={}){
 }
 async function resolveAgentCliEntry(cliId,{requireVersion=false}={}){
  const catalog=agentCliDiscovery.cliById(cliId)
- const [detected]=await agentCliDiscovery.discoverAgentClis({platform:process.platform,env:process.env,overrides:agentCliOverrides(),versions:agentCliVersions(),ids:[catalog.id]})
+ const [detected]=await discoverCliEntries([catalog.id])
  if(!detected.available)throw new Error(detected.error||`${detected.name} is not available on PATH.`)
  if(requireVersion&&!detected.version)detected.version=await ensureAgentCliVersion(detected)
  return detected
@@ -289,6 +353,177 @@ ipcMain.handle('agent-clis:test',async(_,cliId)=>{
  return{ok:true,text:result.text,version:entry.version}
 })
 ipcMain.handle('agent-clis:stop',async()=>{await agentCliBridge.shutdown();return true})
+const cliInstallControllers=new Map()
+const cliSignInControllers=new Map()
+ipcMain.handle('agent-clis:install',async(_,cliId)=>{
+ const id=String(cliId||'')
+ agentCliRegistry.runtimeFor(id)
+ if(!agentCliRegistry.isInstallSupported(id,process.platform))throw new Error(`${id} has no verified direct download for this platform. Install it manually or set a custom path override in Agent CLIs.`)
+ if(cliInstallControllers.has(id))throw new Error('This CLI is already installing.')
+ const controller=new AbortController()
+ cliInstallControllers.set(id,controller)
+ try{
+  const result=await getCliInstaller().install(id,{signal:controller.signal})
+  const versions=agentCliVersions()
+  if(versions[id]){delete versions[id];writeSettingJson(AGENT_CLI_VERSIONS_KEY,versions)}
+  agentCliBridge.dispose(id)
+  return result
+ }finally{cliInstallControllers.delete(id)}
+})
+ipcMain.handle('agent-clis:cancel-install',(_,cliId)=>{
+ const controller=cliInstallControllers.get(String(cliId||''))
+ if(!controller)return false
+ controller.abort()
+ return true
+})
+ipcMain.handle('agent-clis:uninstall',async(_,cliId)=>{
+ const id=String(cliId||'')
+ const result=await getCliInstaller().uninstall(id)
+ cliAuthStatusCache.delete(id)
+ agentCliBridge.dispose(id)
+ return result
+})
+ipcMain.handle('agent-clis:auth-status',async(_,cliId)=>{
+ const id=String(cliId||'')
+ agentCliRegistry.runtimeFor(id)
+ const entry=await resolveAgentCliEntry(id).catch(()=>null)
+ if(!entry){
+  const status={cliId:id,signedIn:false,method:agentCliRegistry.authSpecFor(id).mode,configured:false,account:'',message:'CLI is not installed yet.',checkedAt:new Date().toISOString(),available:false}
+  cliAuthStatusCache.set(id,status)
+  return status
+ }
+ const status=await getCliAuth().checkStatus(id)
+ const normalized={...status,checkedAt:new Date().toISOString(),available:true}
+ cliAuthStatusCache.set(id,normalized)
+ return normalized
+})
+ipcMain.handle('agent-clis:sign-in',async(_,cliId)=>{
+ const id=String(cliId||'')
+ agentCliRegistry.runtimeFor(id)
+ if(cliSignInControllers.has(id))throw new Error('A sign-in is already running for this CLI.')
+ const controller=new AbortController()
+ cliSignInControllers.set(id,controller)
+ try{
+  const status=await getCliAuth().startLogin(id,{signal:controller.signal})
+  const normalized={...status,checkedAt:new Date().toISOString(),available:true}
+  cliAuthStatusCache.set(id,normalized)
+  return normalized
+ }catch(error){
+  const failed={cliId:id,signedIn:false,method:'command',configured:true,account:'',message:String(error?.message||error),checkedAt:new Date().toISOString(),available:true}
+  cliAuthStatusCache.set(id,failed)
+  throw error
+ }finally{cliSignInControllers.delete(id)}
+})
+ipcMain.handle('agent-clis:cancel-sign-in',(_,cliId)=>{
+ const id=String(cliId||'')
+ const controller=cliSignInControllers.get(id)
+ getCliAuth().cancelLogin(id)
+ if(controller)controller.abort()
+ return true
+})
+ipcMain.handle('agent-clis:sign-out',async(_,cliId)=>{
+ const id=String(cliId||'')
+ const status=await getCliAuth().signOut(id)
+ const normalized={...status,checkedAt:new Date().toISOString(),available:true}
+ cliAuthStatusCache.set(id,normalized)
+ return normalized
+})
+ipcMain.handle('agent-clis:save-token',async(_,input={})=>{
+ const id=String(input.cliId||'')
+ const status=await getCliAuth().saveToken(id,input.token,{account:input.account||''})
+ const normalized={...status,checkedAt:new Date().toISOString(),available:true}
+ cliAuthStatusCache.set(id,normalized)
+ return normalized
+})
+ipcMain.handle('agent-clis:enable-provider',async(_,cliId)=>{
+ const id=String(cliId||''),catalog=agentCliDiscovery.cliById(id)
+ const entry=await resolveAgentCliEntry(id).catch(()=>null)
+ if(!entry)throw new Error('Install the CLI first.')
+ let auth=cliAuthStatusCache.get(id)
+ if(!auth){auth=await getCliAuth().checkStatus(id);cliAuthStatusCache.set(id,{...auth,checkedAt:new Date().toISOString(),available:true})}
+ if(!auth?.signedIn)throw new Error('Sign in to the CLI first.')
+ const now=new Date().toISOString(),name=catalog.name
+ const existing=rows('SELECT * FROM ai_providers WHERE provider_type=?',[catalog.providerType])[0]
+ const providerId=existing?.id||randomUUID()
+ if(existing)run('UPDATE ai_providers SET name=?,enabled=1,status=?,status_message=?,updated_at=? WHERE id=?',[name,'connected',`${name} CLI is signed in and ready.`,now,providerId])
+ else run('INSERT INTO ai_providers(id,provider_type,name,endpoint,model,enabled,priority,timeout_ms,retry_limit,status,status_message,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',[providerId,catalog.providerType,name,'','',1,100,120000,1,'connected',`${name} CLI is signed in and ready.`,now,now])
+ const agentMap={claude:'claude',codex:'chatgpt',opencode:'antigravity',agy:'antigravity',dsh:'deepseek'}
+ const agentId=agentMap[id]||'claude'
+ run('UPDATE ai_agent_profiles SET provider_id=?,enabled=1 WHERE id=?',[providerId,agentId])
+ return{providerId,agentId,providerType:catalog.providerType,status:'connected'}
+})
+ipcMain.handle('agent:settings:get',()=>{syncAgentSettings();return agentSettingsSnapshot()})
+ipcMain.handle('agent:settings:set',(_,input={})=>{
+ if(input.defaultPermissionMode!==undefined)writeSettingJson(AGENT_PERMISSION_DEFAULT_KEY,normalizeMode(input.defaultPermissionMode,'ask'))
+ if(Array.isArray(input.customProtectedPaths)){
+  const cleaned=[...new Set(input.customProtectedPaths.map(item=>String(item||'').trim()).filter(Boolean).slice(0,50))]
+  for(const item of cleaned){if(item.length>500||/[\0\r\n]/.test(item))throw new Error('Enter a valid protected path.')}
+  permissionEngine.setCustomProtectedPaths(cleaned)
+  writeSettingJson(AGENT_PROTECTED_PATHS_KEY,cleaned)
+ }
+ if(input.preTaskGitSnapshot!==undefined)writeSettingJson(AGENT_GIT_SNAPSHOT_KEY,input.preTaskGitSnapshot===true)
+ syncAgentSettings()
+ return agentSettingsSnapshot()
+})
+ipcMain.handle('agent:permissions:get',(_,conversationId)=>getConversationPermission(conversationId||null))
+ipcMain.handle('agent:permissions:set',(_,input={})=>{
+ const conversationId=input.conversationId||null
+ const result=setConversationPermission(conversationId,input.mode)
+ broadcastToWindows('agent:permission-mode',{conversationId,...result})
+ return result
+})
+ipcMain.handle('agent:approval:list',(_,conversationId)=>approvalManager.pendingFor(conversationId||null))
+ipcMain.handle('agent:approval:resolve',(_,input={})=>{
+ const id=String(input.id||'')
+ const decision=['allow','deny','allow_all'].includes(input.decision)?input.decision:'deny'
+ return approvalManager.resolve(id,decision)
+})
+ipcMain.handle('agent:audit:list',(_,input={})=>{
+ const limit=Math.min(500,Math.max(1,Number(input.limit)||100))
+ const params=[]
+ let query='SELECT * FROM audit_log'
+ if(input.projectId){query+=' WHERE project_id=?';params.push(String(input.projectId))}
+ query+=' ORDER BY created_at DESC LIMIT ?'
+ params.push(limit)
+ return rows(query,params).map(auditRow)
+})
+ipcMain.handle('agent:snapshots:list',(_,input={})=>{
+ const limit=Math.min(100,Math.max(1,Number(input.limit)||25))
+ if(input.projectId)return rows('SELECT * FROM task_snapshots WHERE project_id=? ORDER BY created_at DESC LIMIT ?',[String(input.projectId),limit]).map(snapshotRow)
+ return rows('SELECT * FROM task_snapshots ORDER BY created_at DESC LIMIT ?',[limit]).map(snapshotRow)
+})
+ipcMain.handle('agent:snapshot:restore',async(_,snapshotId)=>{
+ const row=rows('SELECT * FROM task_snapshots WHERE id=?',[String(snapshotId||'')])[0]
+ if(!row)throw new Error('Snapshot not found.')
+ if(!row.commit_sha)throw new Error('This snapshot has no git commit to restore.')
+ const project=getProject(row.project_id)
+ return restoreGitSnapshot({projectRoot:project.root,commitSha:row.commit_sha})
+})
+ipcMain.handle('agent:screenshot',async(_,input={})=>{
+ const project=getProject(input.projectId)
+ const result=await takeScreenshot({projectRoot:project.root,capture:desktopCapture,outputDir:input.outputDir?String(input.outputDir):'.nova/screenshots',fileName:input.fileName})
+ persistAudit({projectId:project.id,conversationId:input.conversationId||null,taskId:null,actionType:'screenshot',target:result.path,detail:`User-requested screenshot (${result.bytes} bytes).`,decision:'allowed'})
+ broadcastToWindows('agent:tool-event',{type:'screenshot',projectId:project.id,conversationId:input.conversationId||null,path:result.path})
+ return result
+})
+ipcMain.handle('ai:oauth:providers',()=>describeOAuthProviders(process.env))
+ipcMain.handle('ai:oauth:status',()=>providerAuthService.list())
+ipcMain.handle('ai:oauth:sign-in',async(_,providerType)=>{
+ const state=await providerAuthService.startSignIn(String(providerType||''))
+ broadcastToWindows('ai:provider-auth-update',state)
+ return state
+})
+ipcMain.handle('ai:oauth:refresh',async(_,providerType)=>{
+ const state=await providerAuthService.refresh(String(providerType||''))
+ broadcastToWindows('ai:provider-auth-update',state)
+ return state
+})
+ipcMain.handle('ai:oauth:disconnect',async(_,providerType)=>{
+ const state=await providerAuthService.disconnect(String(providerType||''))
+ broadcastToWindows('ai:provider-auth-update',state)
+ return state
+})
+ipcMain.handle('ai:oauth:cancel',async()=>{await oauthService.cancelAll();return true})
 ipcMain.handle('terminal:sessions:open',async(event,input)=>{
  const project=getProject(input?.projectId),profile=String(input?.profile||''),distro=String(input?.distro||'')
  const spec=terminalPty.shellSpec(profile,{platform:process.platform,distro,env:process.env})
@@ -344,6 +579,15 @@ function aiAgentRow(row){return{id:row.id,name:row.name,role:row.role,providerId
 function listAiAgents(){return dbRows('SELECT a.*,p.name AS provider_name,p.provider_type,p.status AS provider_status,p.status_message AS provider_message FROM ai_agent_profiles a LEFT JOIN ai_providers p ON a.provider_id=p.id ORDER BY a.id').map(aiAgentRow)}
 async function encryptedCredential(value){return credentialStore.encrypt(value)}
 async function decryptedCredential(row){return row.credential_enc?credentialStore.decrypt(row.credential_enc):''}
+const oauthApiProviders=new Set(['openai','anthropic','google'])
+async function providerAccessToken(provider){
+ if(provider.credential_enc)return decryptedCredential(provider)
+ if(oauthApiProviders.has(provider.provider_type)){
+  const status=await providerAuthService.get(provider.provider_type).catch(()=>null)
+  if(status?.signedIn)return providerAuthService.accessToken(provider.provider_type)
+ }
+ return ''
+}
 function insertEvent(taskId,type,detail=''){run('INSERT INTO ai_task_events(id,task_id,event_type,detail,created_at) VALUES(?,?,?,?,?)',[randomUUID(),taskId,type,String(detail).slice(0,2000),new Date().toISOString()])}
 async function cliCheck(provider){const result=await checkCli(provider.provider_type);if(result.status!=='installed')return{status:'not_connected',message:result.message,version:null};const approval=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Send provider test'],defaultId:0,cancelId:0,title:'Test AI provider',message:'Send a short test prompt using this CLI?',detail:'This sends a real model request and may use provider quota or incur charges. No project files are included.'});if(approval.response!==1)return{status:'not_connected',message:`${result.version}. Test request cancelled by user.`,version:result.version};const request=await runCli(provider.provider_type,'Reply with the exact text: NOVA LAB connection verified. Do not inspect or modify files.',{cwd:app.getPath('userData'),timeoutMs:60000});return request.text?{status:'connected',message:`${result.version}. A real CLI model request succeeded.`,version:result.version}:{status:'error',message:`${result.version}. CLI returned no response.`}}
 async function cliBridgeCheck(provider){
@@ -359,7 +603,12 @@ async function cliBridgeCheck(provider){
   return{status:'error',message:`${resolved?.version?`${resolved.version}. `:''}${String(error?.message||error)}`.slice(0,1000),version:resolved?.version||null}
  }
 }
-async function testAiProvider(id){const provider=getAiProvider(id);let result;if(agentCliDiscovery.isCliProviderType(provider.provider_type))result=await cliBridgeCheck(provider);else if(provider.provider_type==='antigravity'||provider.provider_type==='opencode')result=await cliCheck(provider);else if(provider.provider_type!=='ollama'&&!provider.credential_enc)result={status:'authentication_required',message:'Add an API key using the secure credential field.'};else{const key=provider.credential_enc?await decryptedCredential(provider):'';const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),provider.timeout_ms);try{result=await aiEngine.test({...provider,providerType:provider.provider_type,apiKey:key},{signal:controller.signal})}finally{clearTimeout(timer)}}const status=result.status==='connected'?'connected':result.status;run('UPDATE ai_providers SET status=?,status_message=?,last_tested_at=?,updated_at=? WHERE id=?',[status,result.message,new Date().toISOString(),new Date().toISOString(),id]);return{...result,providerId:id}}
+async function testAiProvider(id){const provider=getAiProvider(id);let result;if(agentCliDiscovery.isCliProviderType(provider.provider_type))result=await cliBridgeCheck(provider);else if(provider.provider_type==='antigravity'||provider.provider_type==='opencode')result=await cliCheck(provider);else if(provider.provider_type!=='ollama'&&!provider.credential_enc){
+  let oauthKey=''
+  if(oauthApiProviders.has(provider.provider_type))oauthKey=await providerAccessToken(provider).catch(()=> '')
+  if(oauthKey)result=await (async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),provider.timeout_ms);try{return await aiEngine.test({...provider,providerType:provider.provider_type,apiKey:oauthKey},{signal:controller.signal})}finally{clearTimeout(timer)}})()
+  else result={status:'authentication_required',message:'Add an API key using the secure credential field or sign in with OAuth.'}
+ }else{const key=await providerAccessToken(provider);const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),provider.timeout_ms);try{result=await aiEngine.test({...provider,providerType:provider.provider_type,apiKey:key},{signal:controller.signal})}finally{clearTimeout(timer)}}const status=result.status==='connected'?'connected':result.status;run('UPDATE ai_providers SET status=?,status_message=?,last_tested_at=?,updated_at=? WHERE id=?',[status,result.message,new Date().toISOString(),new Date().toISOString(),id]);return{...result,providerId:id}}
 async function createPromptContext(projectId,paths,agent,approved){if(!approved)return{system:'',files:[],excluded:[],chars:0};const project=getProject(projectId),entries=[];for(const relative of Array.isArray(paths)?paths.slice(0,40):[]){const target=await projectPath(projectId,relative);if(!isInside(await fs.realpath(project.root),target))continue;try{const stat=await fs.stat(target);if(!stat.isFile())continue;entries.push({path:relative,content:await fs.readFile(target,'utf8')})}catch{}}const memory=dbRows('SELECT title,content FROM project_memory WHERE project_id=? AND approved=1 ORDER BY updated_at DESC LIMIT 30',[projectId]);const selected=selectContext(entries,{maxChars:Math.min(Number(agent.max_context_chars)||40000,100000)});const blocks=[`Project: ${project.name}`,`Project root: ${project.root}`];if(memory.length)blocks.push('Approved project memory:\n'+memory.map(item=>`- ${item.title}: ${item.content}`).join('\n'));if(selected.included.length)blocks.push('User-selected project files:\n'+selected.included.map(item=>`--- ${item.path} ---\n${item.content}`).join('\n\n'));return{system:blocks.join('\n\n'),files:selected.included.map(item=>item.path),excluded:selected.excluded,chars:selected.chars}}
 async function providerForAgent(agent){
  if(!agent.provider_id)throw new Error('Configure a provider for this agent first.')
@@ -368,9 +617,12 @@ async function providerForAgent(agent){
  if(row.status!=='connected')throw new Error(`${row.name} is ${row.status.replaceAll('_',' ')}. Run a successful connection test first.`)
  if(agentCliDiscovery.isCliProviderType(row.provider_type))return{...row,model:agent.model||row.model,apiKey:''}
  if(row.provider_type==='antigravity'||row.provider_type==='opencode')return{...row,apiKey:''}
- return{...row,model:agent.model||row.model,apiKey:row.credential_enc?await decryptedCredential(row):''}
+ const apiKey=await providerAccessToken(row)
+ if(!apiKey&&oauthApiProviders.has(row.provider_type))throw new Error(`${row.name} is not signed in and has no stored API key. Sign in with OAuth or save an API key.`)
+ return{...row,model:agent.model||row.model,apiKey}
 }
 async function confirmOllamaResources(provider){if(provider.provider_type!=='ollama')return;if(!provider.model)throw new Error('Choose an Ollama model before sending a request.');const permissions=hardwarePermissions(),sample=await hardwareSampler({diskPath:app.getPath('userData'),permissions}),base=require('./ai-engine.cjs').normalizeBase(provider.endpoint,'http://127.0.0.1:11434');let modelSize=null,modelFound=false;try{const response=await fetch(`${base}/api/tags`);if(response.ok){const payload=await response.json(),model=payload.models?.find(item=>item.name===provider.model);modelFound=Boolean(model);modelSize=model?.size??null}}catch{}if(!modelFound)throw new Error(`Ollama model “${provider.model}” was not returned by the local service. Pull it or choose an installed tag first.`);const ram=sample.ram?`${(sample.ram.availableBytes/1024**3).toFixed(2)} GB available of ${(sample.ram.totalBytes/1024**3).toFixed(1)} GB`:'RAM metric permission is off; available memory was not read.',gpu=sample.gpu?`${sample.gpu.name}: ${sample.gpu.percent}% GPU, ${(sample.gpu.vramUsedBytes/1024**3).toFixed(2)} / ${(sample.gpu.vramTotalBytes/1024**3).toFixed(1)} GB VRAM`:'GPU/VRAM data not available or permission is off.',size=modelSize==null?'Installed model file size not returned by Ollama.':`Ollama model file size: ${(modelSize/1024**3).toFixed(2)} GB. This is not a reliable RAM requirement.`;const result=await dialog.showMessageBox({type:'warning',buttons:['Cancel inference','Continue with Ollama'],defaultId:0,cancelId:0,title:'Local AI resource check',message:`Allow Ollama to run ${provider.model}?`,detail:`${ram}\n${gpu}\n${size}\n\nActual memory and acceleration requirements depend on model settings. NOVA LAB cannot guarantee that this model will fit or use GPU acceleration.`});if(result.response!==1)throw new Error('Local AI inference was cancelled after the resource check.')}
+function flattenToolMessages(messages){return (Array.isArray(messages)?messages:[]).map(message=>`${String(message?.role||'user').toUpperCase()}:\n${String(message?.content??'')}`).join('\n\n')}
 async function invokeAgent(provider,messages,{cwd,signal,onChunk}={}){
  if(agentCliDiscovery.isCliProviderType(provider.provider_type)){
   const cliId=agentCliDiscovery.cliIdForProviderType(provider.provider_type)
@@ -393,7 +645,7 @@ async function invokeAgent(provider,messages,{cwd,signal,onChunk}={}){
  }
  return{status:'error',message:'Provider retry limit reached.'}
 }
-function conversationRow(row){return{id:row.id,projectId:row.project_id,title:row.title,createdAt:row.created_at,updatedAt:row.updated_at}}
+function conversationRow(row){return{id:row.id,projectId:row.project_id,title:row.title,permissionMode:row.permission_mode||null,createdAt:row.created_at,updatedAt:row.updated_at}}
 ipcMain.handle('ai:providers:list',()=>dbRows('SELECT * FROM ai_providers ORDER BY priority,name').map(aiProviderRow))
 ipcMain.handle('ai:provider:save',async(_,input)=>{
  const now=new Date().toISOString(),id=input.id||randomUUID(),providerType=String(input.providerType||'')
@@ -421,10 +673,127 @@ ipcMain.handle('ai:agents:list',()=>listAiAgents())
 ipcMain.handle('ai:agent:save',(_,input)=>{const old=getAgent(input.id),providerId=input.providerId||null;if(providerId)getAiProvider(providerId);const capacity=input.capacity===undefined?teamWorkflow.clampCapacity(old.capacity):teamWorkflow.clampCapacity(input.capacity);run('UPDATE ai_agent_profiles SET provider_id=?,model=?,enabled=?,instructions=?,max_context_chars=?,capacity=? WHERE id=?',[providerId,String(input.model||''),input.enabled===false?0:1,String(input.instructions||'').slice(0,8000),Math.min(100000,Math.max(2000,Number(input.maxContextChars)||40000)),capacity,old.id]);return true})
 ipcMain.handle('ai:conversations:list',(_,projectId)=>{getProject(projectId);return dbRows('SELECT * FROM ai_conversations WHERE project_id=? ORDER BY updated_at DESC LIMIT 100',[projectId]).map(conversationRow)})
 ipcMain.handle('ai:conversation:create',(_,projectId,title='New conversation')=>{getProject(projectId);const id=randomUUID(),now=new Date().toISOString();run('INSERT INTO ai_conversations(id,project_id,title,created_at,updated_at) VALUES(?,?,?,?,?)',[id,projectId,String(title).slice(0,120),now,now]);return conversationRow(dbRows('SELECT * FROM ai_conversations WHERE id=?',[id])[0])})
-ipcMain.handle('ai:conversation:messages',(_,id)=>dbRows('SELECT * FROM ai_messages WHERE conversation_id=? ORDER BY created_at',[id]).map(row=>({id:row.id,agentId:row.agent_id,role:row.role,content:row.content,status:row.status,createdAt:row.created_at})))
+ipcMain.handle('ai:conversation:messages',(_,id)=>dbRows('SELECT * FROM ai_messages WHERE conversation_id=? ORDER BY created_at',[id]).map(row=>{let meta={};try{meta=JSON.parse(row.meta_json||'{}')||{}}catch{meta={}}return{id:row.id,agentId:row.agent_id,role:row.role,content:row.content,status:row.status,meta,createdAt:row.created_at}}))
 ipcMain.handle('ai:conversation:delete',async(_,id)=>{const answer=await dialog.showMessageBox({type:'warning',buttons:['Cancel','Delete conversation'],defaultId:0,cancelId:0,message:'Delete this conversation and its messages?'});if(answer.response!==1)return false;run('DELETE FROM ai_conversations WHERE id=?',[id]);return true})
-ipcMain.handle('ai:send',async(event,input)=>{const project=getProject(input.projectId),agent=getAgent(input.agentId);if(!agent.enabled)throw new Error('This agent is disabled.');const provider=await providerForAgent(agent);await confirmOllamaResources(provider);const conversationId=input.conversationId||randomUUID(),requestId=String(input.requestId||randomUUID()),now=new Date().toISOString();if(!input.conversationId)run('INSERT INTO ai_conversations(id,project_id,title,created_at,updated_at) VALUES(?,?,?,?,?)',[conversationId,project.id,String(input.text||'New conversation').slice(0,120),now,now]);else{const existing=dbRows('SELECT id FROM ai_conversations WHERE id=? AND project_id=?',[conversationId,project.id])[0];if(!existing)throw new Error('Conversation does not belong to this project.')}const text=String(input.text||'').trim();if(!text||text.length>20000)throw new Error('Enter a message up to 20,000 characters.');if(input.contextPaths?.length&&!input.shareContext)throw new Error('Project context was selected but external sharing was not approved.');const context=await createPromptContext(project.id,input.contextPaths||[],agent,input.shareContext===true);const system=[`You are ${agent.name}. ${agent.role}`,agent.instructions||'',context.system].filter(Boolean).join('\n\n');const history=dbRows('SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at',[conversationId]).map(row=>({role:row.role,content:row.content}));const messages=[{role:'system',content:system},...history,{role:'user',content:text}];const userId=randomUUID();run('INSERT INTO ai_messages(id,conversation_id,agent_id,role,content,created_at) VALUES(?,?,?,?,?,?)',[userId,conversationId,agent.id,'user',text,now]);run('UPDATE ai_conversations SET updated_at=? WHERE id=?',[now,conversationId]);run('INSERT INTO ai_tasks(id,project_id,conversation_id,description,assigned_agent_id,status,created_at) VALUES(?,?,?,?,?,?,?)',[requestId,project.id,conversationId,text,agent.id,'queued',now]);insertEvent(requestId,'created',`Assigned to ${agent.name}`);const queuedResult=await taskQueue.submit(requestId,async signal=>{const onChunk=chunk=>event.sender.send('ai:delta',{requestId,agentId:agent.id,chunk});let answer;try{answer=await invokeAgent(provider,messages,{cwd:project.root,signal,onChunk})}catch(error){answer={status:'error',message:String(error?.message||error).slice(0,1000)}}if(answer.status!=='completed'){run('UPDATE ai_tasks SET status=?,error=?,completed_at=? WHERE id=?',[answer.status==='cancelled'?'cancelled':'failed',answer.message||'Request failed.',new Date().toISOString(),requestId]);insertEvent(requestId,answer.status||'failed',answer.message||'');return{ok:false,status:answer.status,message:answer.message,requestId,conversationId,contextFiles:context.files,excluded:context.excluded}}const assistantId=randomUUID();run('INSERT INTO ai_messages(id,conversation_id,agent_id,role,content,created_at) VALUES(?,?,?,?,?,?)',[assistantId,conversationId,agent.id,'assistant',answer.text, new Date().toISOString()]);run('UPDATE ai_tasks SET status="completed",output=?,completed_at=? WHERE id=?',[answer.text,new Date().toISOString(),requestId]);insertEvent(requestId,'completed',`${context.files.length} context files`);run('INSERT INTO ai_execution_logs(id,project_id,task_id,agent_id,action_type,detail,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),project.id,requestId,agent.id,'provider_request',`${agent.name} response completed; ${context.files.length} context files shared.`,new Date().toISOString()]);return{ok:true,text:answer.text,requestId,conversationId,contextFiles:context.files,excluded:context.excluded}});return queuedResult?.cancelled?{ok:false,status:'cancelled',message:'Task cancelled before it started.',requestId,conversationId,contextFiles:context.files,excluded:context.excluded}:queuedResult})
-ipcMain.handle('ai:cancel',(_,id)=>taskQueue.cancel(String(id)))
+ipcMain.handle('ai:send',async(event,input)=>{
+ const project=getProject(input.projectId),agent=getAgent(input.agentId)
+ if(!agent.enabled)throw new Error('This agent is disabled.')
+ const provider=await providerForAgent(agent)
+ await confirmOllamaResources(provider)
+ const conversationId=input.conversationId||randomUUID(),requestId=String(input.requestId||randomUUID()),now=new Date().toISOString()
+ const requestedMode=input.permissionMode==='allow_all'||input.permissionMode==='ask'?input.permissionMode:null
+ if(!input.conversationId)run('INSERT INTO ai_conversations(id,project_id,title,permission_mode,created_at,updated_at) VALUES(?,?,?,?,?,?)',[conversationId,project.id,String(input.text||'New conversation').slice(0,120),requestedMode||'',now,now])
+ else{
+  const existing=dbRows('SELECT id,permission_mode FROM ai_conversations WHERE id=? AND project_id=?',[conversationId,project.id])[0]
+  if(!existing)throw new Error('Conversation does not belong to this project.')
+  if(requestedMode&&requestedMode!==existing.permission_mode)run('UPDATE ai_conversations SET permission_mode=?,updated_at=? WHERE id=?',[requestedMode,now,conversationId])
+ }
+ const text=String(input.text||'').trim()
+ if(!text||text.length>20000)throw new Error('Enter a message up to 20,000 characters.')
+ if(input.contextPaths?.length&&!input.shareContext)throw new Error('Project context was selected but external sharing was not approved.')
+ const context=await createPromptContext(project.id,input.contextPaths||[],agent,input.shareContext===true)
+ const initialMode=getConversationPermission(conversationId).mode
+ const baseSystem=[`You are ${agent.name}. ${agent.role}`,agent.instructions||'',context.system].filter(Boolean).join('\n\n')
+ const system=[baseSystem,buildAgentSystemPrompt(initialMode)].filter(Boolean).join('\n\n')
+ const history=dbRows('SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at',[conversationId]).map(row=>({role:row.role,content:row.content}))
+ const messages=[{role:'system',content:system},...history,{role:'user',content:text}]
+ const userId=randomUUID()
+ run('INSERT INTO ai_messages(id,conversation_id,agent_id,role,content,created_at) VALUES(?,?,?,?,?,?)',[userId,conversationId,agent.id,'user',text,now])
+ run('UPDATE ai_conversations SET updated_at=? WHERE id=?',[now,conversationId])
+ run('INSERT INTO ai_tasks(id,project_id,conversation_id,description,assigned_agent_id,status,created_at) VALUES(?,?,?,?,?,?,?)',[requestId,project.id,conversationId,text,agent.id,'queued',now])
+ insertEvent(requestId,'created',`Assigned to ${agent.name}`)
+ const cliId=agentCliDiscovery.isCliProviderType(provider.provider_type)?agentCliDiscovery.cliIdForProviderType(provider.provider_type):null
+ const summarizeSteps=steps=>(Array.isArray(steps)?steps:[]).map(step=>({iteration:step.iteration,tool:step.tool,arguments:step.arguments,ok:Boolean(step.ok),error:step.error||step.result?.error||'',result:step.result&&typeof step.result==='object'?{ok:Boolean(step.result.ok),denied:Boolean(step.result.denied),path:step.result.path,command:step.result.command,exitCode:step.result.exitCode,error:step.result.error,bytes:step.result.bytes,cancelled:Boolean(step.result.cancelled)}:undefined}))
+ const queuedResult=await taskQueue.submit(requestId,async signal=>{
+  const onChunk=chunk=>{try{event.sender.send('ai:delta',{requestId,agentId:agent.id,chunk})}catch{}}
+  const modeHolder={mode:initialMode}
+  const tools=createToolExecutor({workspaceRoot:project.root,permissionEngine,approvalManager,onAudit:persistAudit,captureScreenshot:desktopCapture})
+  if(getPreTaskGitSnapshot()){
+   try{
+    const snapshot=await createProjectSnapshot({projectId:project.id,conversationId,taskId:requestId})
+    broadcastToWindows('agent:tool-event',{type:'snapshot',taskId:requestId,conversationId,snapshot})
+   }catch(error){broadcastToWindows('agent:tool-event',{type:'snapshot',taskId:requestId,conversationId,error:String(error?.message||error)})}
+  }
+  if(signal.aborted)return{ok:false,status:'cancelled',message:'Cancelled by user.',requestId,conversationId,contextFiles:context.files,excluded:context.excluded}
+  const invoke=async(loopMessages,{signal:turnSignal,onChunk:chunk})=>{
+   if(cliId&&modeHolder.mode==='allow_all'){
+    let entry
+    try{entry=await resolveAgentCliEntry(cliId)}catch(error){return{status:'error',message:String(error?.message||error).slice(0,1000)}}
+    return runCliAgentTurn({cliId,binaryPath:entry.binaryPath,prompt:flattenToolMessages(loopMessages),mode:'allow_all',model:provider.model||'',cwd:project.root,platform:process.platform,env:process.env,signal:turnSignal,timeoutMs:Math.min(Number(provider.timeout_ms)||180000,300000),onChunk})
+   }
+   const answer=await invokeAgent(provider,loopMessages,{cwd:project.root,signal:turnSignal,onChunk:chunk})
+   return answer
+  }
+  const loop=new AgentLoop({
+   invoke,
+   tools,
+   maxIterations:12,
+   timeoutMs:Math.min(300000,Math.max(60000,Number(provider.timeout_ms)||180000)),
+   onEvent:loopEvent=>{
+    if(loopEvent?.type==='permission-mode')modeHolder.mode=loopEvent.mode
+    broadcastToWindows('agent:tool-event',loopEvent)
+   },
+  })
+  let result
+  try{
+   result=await loop.run({
+    messages,
+    mode:initialMode,
+    projectId:project.id,
+    conversationId,
+    taskId:requestId,
+    signal,
+    onChunk,
+    context:{
+     createSnapshot:()=>createProjectSnapshot({projectId:project.id,conversationId,taskId:requestId}),
+     setPermissionMode:async mode=>{
+      setConversationPermission(conversationId,mode)
+      broadcastToWindows('agent:permission-mode',{conversationId,...getConversationPermission(conversationId)})
+     },
+    },
+   })
+  }catch(error){
+   result={status:signal.aborted?'cancelled':'error',message:signal.aborted?'Cancelled by user.':String(error?.message||error).slice(0,1000),partialOutput:'',steps:[],mode:modeHolder.mode}
+  }
+  if(result.status==='completed'){
+   const assistantId=randomUUID(),completedAt=new Date().toISOString(),meta={mode:result.mode,iterations:result.iterations,steps:summarizeSteps(result.steps),durationMs:result.durationMs}
+   run('INSERT INTO ai_messages(id,conversation_id,agent_id,role,content,status,meta_json,created_at) VALUES(?,?,?,?,?,?,?,?)',[assistantId,conversationId,agent.id,'assistant',result.text,'completed',JSON.stringify(meta),completedAt])
+   run('UPDATE ai_tasks SET status="completed",output=?,completed_at=? WHERE id=?',[result.text,completedAt,requestId])
+   run('UPDATE ai_conversations SET updated_at=? WHERE id=?',[completedAt,conversationId])
+   insertEvent(requestId,'completed',`${context.files.length} context files · ${result.iterations||1} step(s)`)
+   run('INSERT INTO ai_execution_logs(id,project_id,task_id,agent_id,action_type,detail,created_at) VALUES(?,?,?,?,?,?,?)',[randomUUID(),project.id,requestId,agent.id,'provider_request',`${agent.name} response completed; ${context.files.length} context files shared.`,completedAt])
+   return{ok:true,text:result.text,status:'completed',mode:result.mode,iterations:result.iterations,steps:summarizeSteps(result.steps),requestId,conversationId,contextFiles:context.files,excluded:context.excluded}
+  }
+  const partial=String(result.partialOutput||'').trim()
+  const completedAt=new Date().toISOString()
+  const status=result.status==='cancelled'?'cancelled':(result.status==='timeout'?'failed':'failed')
+  let message=result.status==='cancelled'?'Cancelled by user.':(result.message||'Request failed.')
+  let content=''
+  if(result.status==='cancelled'){
+   content=partial?`${partial}\n\nCancelled by user.`:'Cancelled by user.'
+  }else if(partial){
+   content=`${partial}\n\n${message}`
+  }else if(result.status==='timeout'||result.status==='max_iterations'){
+   content=message
+  }
+  if(content){
+   const assistantId=randomUUID(),meta={mode:result.mode,iterations:result.iterations||0,steps:summarizeSteps(result.steps),cancelled:result.status==='cancelled',timeout:result.status==='timeout',partialOutput:partial,durationMs:result.durationMs}
+   run('INSERT INTO ai_messages(id,conversation_id,agent_id,role,content,status,meta_json,created_at) VALUES(?,?,?,?,?,?,?,?)',[assistantId,conversationId,agent.id,'assistant',content,result.status==='cancelled'?'cancelled':'failed',JSON.stringify(meta),completedAt])
+  }
+  run('UPDATE ai_tasks SET status=?,output=?,error=?,completed_at=? WHERE id=?',[status,partial,result.status==='cancelled'?'Cancelled by user.':message,completedAt,requestId])
+  run('UPDATE ai_conversations SET updated_at=? WHERE id=?',[completedAt,conversationId])
+  insertEvent(requestId,result.status||'failed',result.status==='cancelled'?'Cancelled by user.':message)
+  return{ok:false,status:result.status||'error',message:result.status==='cancelled'?'Cancelled by user.':message,partialOutput:partial,mode:result.mode,iterations:result.iterations||0,requestId,conversationId,contextFiles:context.files,excluded:context.excluded}
+ })
+ return queuedResult?.cancelled?{ok:false,status:'cancelled',message:'Cancelled by user.',requestId,conversationId,contextFiles:context.files,excluded:context.excluded}:queuedResult
+})
+ipcMain.handle('ai:cancel',async(_,id)=>{
+ const key=String(id||'')
+ const queuedCancelled=taskQueue.cancel(key)
+ const approvalsCancelled=approvalManager.cancelMatching(approval=>approval.taskId===key||approval.conversationId===key,'Task cancelled by user.')
+ broadcastToWindows('agent:cancelled',{taskId:key,approvalsDismissed:approvalsCancelled})
+ return queuedCancelled||approvalsCancelled>0
+})
 const activeTeamRuns=new Map()
 function teamSenderOpen(sender){return Boolean(sender)&&(typeof sender.isDestroyed!=='function'||!sender.isDestroyed())}
 function emitTeamUpdate(sender,projectId,runId){if(!teamSenderOpen(sender))return;try{sender.send('ai:team-update',{projectId,runId})}catch{}}
@@ -1280,6 +1649,10 @@ function shutdownRuntime(status='interrupted'){
  appIsQuitting=true
  stopPtySessions({status})
  try{ptyService?.disposeAll({status})}catch{}
+ approvalManager.dismissAll('App is shutting down.')
+ try{oauthService.cancelAll()}catch{}
+ try{getCliAuth().cancelAll()}catch{}
+ for(const controller of cliInstallControllers.values()){try{controller.abort()}catch{}}
  stopAgentCliProcesses()
  try{saveDb()}catch{}
 }
@@ -1292,7 +1665,14 @@ function createWindow() {
   window.once('closed',()=>{void cleanup('interrupted')})
   if(process.env.NOVA_DEV_SERVER_URL)window.loadURL(process.env.NOVA_DEV_SERVER_URL);else window.loadFile(path.join(__dirname,'../dist/index.html'))
 }
-app.whenReady().then(async()=>{await initializeDatabase();createWindow();app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow()})}).catch(error=>{console.error('NOVA LAB startup failed',error);app.quit()})
+app.whenReady().then(async()=>{
+ await initializeDatabase()
+ syncAgentSettings()
+ try{run("UPDATE agent_approvals SET status='cancelled',decision='cancelled',resolved_at=? WHERE status='pending'",[new Date().toISOString()])}catch{}
+ createWindow()
+ app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow()})
+ void providerAuthService.refreshExpiredOnStartup().catch(()=>{})
+}).catch(error=>{console.error('NOVA LAB startup failed',error);app.quit()})
 let quitShutdownStarted=false
 app.on('before-quit',(event)=>{
  if(quitShutdownStarted){shutdownRuntime('interrupted');return}

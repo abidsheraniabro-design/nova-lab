@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.2 — Full-control agent flow, CLI install/sign-in, permissions and audit
+
+- Adds per-user agent CLI installation under `%APPDATA%/nova-lab/cli/` with progress events, download limits, archive extraction, `--version` verification, atomic swap, uninstall, and official endpoints for Claude Code, Codex, and OpenCode (`agy`/`dsh` stay manual). Providers cards show Install → Sign in → Signed in → Ready and can activate a ready CLI provider for an agent.
+- Adds CLI browser sign-in management (`claude auth login`, `codex login`, `opencode auth login`, `agy` auth command) with output/URL streaming, status probing, polling, cancellation, and sign-out; token-mode CLIs such as `dsh` store an OS-encrypted NOVA LAB token in their per-CLI config adapter.
+- Adds loopback OAuth (`127.0.0.1` random port `/callback`), CSRF state validation, PKCE S256, token exchange, `safeStorage`-encrypted access/refresh tokens, silent refresh, startup refresh, disconnect, and provider OAuth cards (client IDs via `NOVA_{OPENAI,ANTHROPIC,GOOGLE}_OAUTH_CLIENT_ID`/`_SECRET`). API-key providers stay encrypted and connected across restart.
+- Rewrites `ai:send` around `AgentLoop` + `ToolExecutor` for multi-step plan/tool/result/final execution with max iterations, timeout, per-task pre-snapshot option, and partial output preservation. Tools cover terminal commands, file write/delete/read, directory create/list, screenshot, and git snapshot.
+- Adds chat `[ Ask First | Allow All ]` toggle, inline approval cards (**Allow**, **Deny**, **Allow All from now**), Cancel button that aborts the loop/CLI, kills commands with SIGTERM→SIGKILL/taskkill fallback, dismisses pending approvals, and records “Cancelled by user”. Allow All spawns CLI providers with per-CLI auto-approve flags and still blocks protected paths (Windows/System folders, `~/.ssh`, `~/.aws`, `~/.gnupg`, credentials, custom paths).
+- Adds **Agent settings** tab: global permission default, protected-path editor, pre-task git snapshot toggle (`git stash create` refs + restore), audit log viewer, and snapshot restore. Audit records commands/file changes/screenshots/snapshots/denials with timestamps and decision; screenshots save under `.nova/screenshots`.
+- Adds migration 10 (`ai_conversations.permission_mode`, `ai_messages.meta_json`, `provider_auth`, `agent_approvals`, `audit_log`, `task_snapshots`), new preload APIs/types/events, workflow `node --check` entries for all new Electron modules, and tests for permissions, tools, loop, auth, OAuth, screenshots, snapshots, provider refresh, and migration 10.
+- Windows x64 release produced from workflow run RUN_PLACEHOLDER; assets and checksums are listed in `docs/RELEASE_REPORT.md`. Installer remains unsigned. Real stock CLI flows, live OAuth endpoints, and physical Windows GUI screenshot/approval click-through are user-side verification.
+
 ## 0.6.1 — Packaged renderer asset fix
 
 - Fixes blank or unstyled packaged Electron renderer caused by root-absolute asset URLs under `file://`: `vite.config.ts` now sets `base: './'` and `index.html` references `./favicon.svg`.

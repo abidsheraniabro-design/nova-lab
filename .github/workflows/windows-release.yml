@@ -49,6 +49,17 @@ jobs:
           node --check electron/path-safety.cjs
           node --check electron/agent-cli-discovery.cjs
           node --check electron/agent-cli-bridge.cjs
+          node --check electron/agent-cli-registry.cjs
+          node --check electron/agent-cli-installer.cjs
+          node --check electron/agent-cli-auth.cjs
+          node --check electron/agent-cli-runner.cjs
+          node --check electron/agent-loop.cjs
+          node --check electron/agent-tools.cjs
+          node --check electron/oauth-service.cjs
+          node --check electron/permission-engine.cjs
+          node --check electron/provider-auth-service.cjs
+          node --check electron/screenshot-tool.cjs
+          node --check electron/task-snapshot.cjs
           node --check electron/terminal-pty.cjs
 
       - name: TypeScript and renderer production build

@@ -191,6 +191,7 @@ async function discoverOne(entry, {
   overrides,
   versions,
   allowedOverrideRoots,
+  installed,
 }) {
   const base = { id: entry.id, name: entry.name, binaryPath: null, version: null }
   const override = typeof overrides?.[entry.id] === 'string' ? overrides[entry.id].trim() : ''
@@ -209,6 +210,27 @@ async function discoverOne(entry, {
       }
     } catch (error) {
       return failedEntry(entry, base, 'override', `Override rejected: ${String(error?.message || error)}`)
+    }
+  }
+
+  const managed = installed && typeof installed === 'object' ? installed[entry.id] : null
+  if (managed && typeof managed === 'object' && typeof managed.binaryPath === 'string' && managed.binaryPath) {
+    try {
+      const binaryPath = canonicalExecutable(managed.binaryPath, {
+        platform,
+        allowedRoots: [path.dirname(managed.binaryPath), ...(allowedOverrideRoots || [])],
+      })
+      return {
+        ...base,
+        binaryPath,
+        providerType: entry.providerType,
+        source: 'installed',
+        available: true,
+        version: managed.version ? String(managed.version).slice(0, 160) : cachedVersion(versions, { id: entry.id, binaryPath }),
+      }
+    } catch (error) {
+      // A stale install metadata row should not prevent PATH discovery.
+      void error
     }
   }
 
@@ -255,6 +277,7 @@ async function discoverAgentClis({
   env = process.env,
   overrides = {},
   versions = {},
+  installed = {},
   ids = CLI_CATALOG.map(entry => entry.id),
   execFileImpl = execFile,
   resolver,
@@ -273,6 +296,7 @@ async function discoverAgentClis({
       timeoutMs,
       overrides,
       versions,
+      installed,
       allowedOverrideRoots,
     }))
   }

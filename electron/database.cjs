@@ -80,6 +80,17 @@ const MIGRATION_9 = [
   'CREATE TABLE IF NOT EXISTS android_signing_history (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, source_apk TEXT NOT NULL, signed_apk TEXT, alias TEXT NOT NULL, keystore_name TEXT NOT NULL, status TEXT NOT NULL, command TEXT NOT NULL, output TEXT NOT NULL DEFAULT "", verified INTEGER NOT NULL DEFAULT 0, cert_sha256 TEXT, duration_ms INTEGER, created_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
   'CREATE INDEX IF NOT EXISTS idx_android_signing_project_created ON android_signing_history(project_id,created_at DESC)',
 ]
+const MIGRATION_10 = [
+  'ALTER TABLE ai_conversations ADD COLUMN permission_mode TEXT NOT NULL DEFAULT ""',
+  'ALTER TABLE ai_messages ADD COLUMN meta_json TEXT NOT NULL DEFAULT "{}"',
+  'CREATE TABLE IF NOT EXISTS provider_auth (provider_type TEXT PRIMARY KEY, access_token_enc TEXT, refresh_token_enc TEXT, token_type TEXT NOT NULL DEFAULT "Bearer", scope TEXT NOT NULL DEFAULT "", expires_at TEXT, account TEXT NOT NULL DEFAULT "", status TEXT NOT NULL DEFAULT "signed_in", status_message TEXT NOT NULL DEFAULT "", created_at TEXT NOT NULL, updated_at TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS agent_approvals (id TEXT PRIMARY KEY, project_id TEXT, conversation_id TEXT, task_id TEXT, kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT "", target TEXT NOT NULL DEFAULT "", preview TEXT NOT NULL DEFAULT "", status TEXT NOT NULL DEFAULT "pending", decision TEXT, created_at TEXT NOT NULL, resolved_at TEXT)',
+  'CREATE INDEX IF NOT EXISTS idx_agent_approvals_conversation ON agent_approvals(conversation_id,created_at DESC)',
+  'CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, project_id TEXT, conversation_id TEXT, task_id TEXT, action_type TEXT NOT NULL, target TEXT NOT NULL DEFAULT "", detail TEXT NOT NULL DEFAULT "", decision TEXT NOT NULL DEFAULT "allowed", created_at TEXT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS idx_audit_log_project_created ON audit_log(project_id,created_at DESC)',
+  'CREATE TABLE IF NOT EXISTS task_snapshots (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, conversation_id TEXT, task_id TEXT, method TEXT NOT NULL, ref TEXT, commit_sha TEXT, dirty INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)',
+  'CREATE INDEX IF NOT EXISTS idx_task_snapshots_project_created ON task_snapshots(project_id,created_at DESC)',
+]
 function initializeSchema(database) {
   database.run('PRAGMA foreign_keys=ON')
   database.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -95,5 +106,6 @@ function initializeSchema(database) {
   apply(7,MIGRATION_7)
   apply(8,MIGRATION_8)
   apply(9,MIGRATION_9)
+  apply(10,MIGRATION_10)
 }
 module.exports={initializeSchema}
