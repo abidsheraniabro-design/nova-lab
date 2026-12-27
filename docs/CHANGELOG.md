@@ -7,6 +7,7 @@ The canonical changelog, including all earlier releases, is [../CHANGELOG.md](..
 - Adds per-user CLI install (official Claude/Codex/OpenCode downloads, progress, verification, uninstall), CLI browser sign-in/token flows, and provider OAuth (loopback + state + PKCE + encrypted tokens + silent refresh). Provider cards expose Install → Sign in → Signed in → Ready.
 - Rewrites chat execution as a multi-step agent loop with terminal/file/directory/screenshot/git-snapshot tools, `[ Ask First | Allow All ]` toggle, inline approval cards with Allow All from now, Cancel that kills commands/CLIs and preserves partial output, and protected paths enforced in every mode.
 - Adds audit log, pre-task git snapshots with restore, screenshot capture to `.nova/screenshots`, Agent settings tab (global default, protected paths, audit viewer, snapshots), migration 10, preload types/events, workflow syntax checks, and tests (`tests/agent-full-control.test.ts`, `tests/oauth-service.test.ts`). Version bumped to `0.6.2`.
+- Windows x64 verification: tag workflow run [52082411856](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/52082411856) passed (27 test files, 188 passed / 6 skipped, NSIS/portable packaging, installer smoke, release publish, and asset checksum verification).
 - Not verified: real upstream CLI install/auth invocations, live OAuth client exchange, and packaged Windows GUI click-through. See [RELEASE_NOTES.md](RELEASE_NOTES.md) and [RELEASE_REPORT.md](RELEASE_REPORT.md).
 
 ## 0.6.1 — Packaged renderer asset fix

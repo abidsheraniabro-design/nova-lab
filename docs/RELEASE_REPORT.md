@@ -2,34 +2,35 @@
 
 ## Current verified release
 
-- Release: [NOVA LAB v0.6.1 — Windows x64 Release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.6.1)
-- Tag: `v0.6.1` (annotated tag object `69532d97fbd517877c3981f186d711abc52e0113`)
-- Source commit: `e9958f48dc6eb11983e1df2057bc5b3f8dfa7323`
+- Release: [NOVA LAB v0.6.2 — Windows x64 Release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.6.2)
+- Tag: `v0.6.2` (annotated tag object `badd14a686f238aecd685f9833704c2de34268a2`)
+- Source commit: `b8f6162ca3250cfd54afb9528da9b3d0c3b98140`
 - Source branch: `v0.6.0-agent-cli-terminal`
-- Successful Windows x64 release workflow (tag): [run 52069189053](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/52069189053)
-- Published: `2026-12-27T06:38:46Z` — published, not draft or prerelease, marked Latest.
+- Successful Windows x64 release workflow (tag): [run 52082411856](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/52082411856)
+- Published: `2026-12-27T08:44:54Z` — published, not draft or prerelease, marked Latest.
 
 ### Release assets
 
 | Asset | Download | Exact size | SHA256 |
 | --- | --- | ---: | --- |
-| Setup | [NOVA-LAB-Setup.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.6.1/NOVA-LAB-Setup.exe) | 156,163,042 bytes | `d959db6baf4e9ba247f70c45a31881a1805cade4d1cc69483cb57f95a86b16cf` |
-| Portable | [NOVA-LAB-Portable.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.6.1/NOVA-LAB-Portable.exe) | 130,665,646 bytes | `c715b3916f25e54750f2e6085c9bc0ed7cba3d86c375633b2b40b29890217e54` |
-| Checksums | [SHA256SUMS.txt](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.6.1/SHA256SUMS.txt) | 175 bytes | `50f3b33dcd61b381e885bd1c950fcffad0b4bba66464503f897a3d8332270c8e` |
+| Setup | [NOVA-LAB-Setup.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.6.2/NOVA-LAB-Setup.exe) | 156,189,483 bytes | `93e7bfcb117c98d65e3c8d6e2dcb2a0d38dbab7ddf8ce5a09f53375dadc5439a` |
+| Portable | [NOVA-LAB-Portable.exe](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.6.2/NOVA-LAB-Portable.exe) | 130,702,128 bytes | `b31d901ffc31d13247728cb02a23ddd6746fc76b1898cecabd6291e1e49a9ef0` |
+| Checksums | [SHA256SUMS.txt](https://github.com/abidsheraniabro-design/nova-lab/releases/download/v0.6.2/SHA256SUMS.txt) | 175 bytes | `d008358d5be81479a5cfda50b30f5dad5a58b96bd8908f352b3c2c5c10e0a720` |
 
-GitHub's release metadata reports these exact asset sizes and SHA-256 digests. The tag workflow downloaded the published assets and checked both executable hashes against `SHA256SUMS.txt`; the downloaded assets were also re-hashed locally and `sha256sum -c SHA256SUMS.txt` passed for both executables. The release is published, not a draft or prerelease, and is marked Latest.
+GitHub's release metadata reports these exact asset sizes and SHA-256 digests. The tag workflow downloaded the published assets and checked both executable hashes against `SHA256SUMS.txt`; `SHA256SUMS.txt` was also fetched and inspected from the published release. The release is published, not a draft or prerelease, and is marked Latest.
 
 ## Verification results
 
 - Locked `pnpm install --frozen-lockfile`: passed on the Windows runner.
-- Electron main/preload/service syntax validation, `pnpm build`, `pnpm lint`, and the full Vitest suite (including the new `tests/build-config.test.ts` regression test): passed on the Windows runner (`windows-latest`).
-- Host checks on the Android/Linux ARM64 device: `pnpm build` and `pnpm lint` passed; `pnpm test` passed 177 tests with 1 platform-specific skip across 25 files.
+- Electron main/preload/service syntax validation (including all new agent/OAuth/permission/installer modules), `pnpm build`, `pnpm lint`, and the full Vitest suite: passed on the Windows runner (`windows-latest`) — 27 test files passed, 188 tests passed, 6 platform-specific skipped.
+- Host checks on the Android/Linux ARM64 device: `pnpm build`, `pnpm lint`, and `pnpm test` passed (26 passed + 1 skipped files, 193 passed + 1 skipped tests). One retry of the unrelated pre-existing `terminal-pty.test.ts` was needed under host load.
 - NSIS smoke test: silent install, app launch, unpacked `node-pty` native module checks, and uninstall passed.
 - Artifact existence, SHA-256 generation, public upload, download, and checksum comparison: passed.
-- **Not verified in this environment:** live GUI click-through of the packaged Windows app on a physical Windows desktop, real PTY sessions in the packaged Windows GUI, and real stock agent CLI invocations/authentication. The installer and portable EXE are unsigned, so Windows may show an unknown publisher warning.
+- **Not verified in this environment:** real installs/downloads from official CLI endpoints (Claude Code, Codex, OpenCode), real browser sign-in/status flows for stock CLIs, live OAuth token exchange with real provider client IDs, real desktop screenshot capture, and physical Windows GUI click-through of the new Providers, approval cards, Cancel, and Agent settings UI. `agy`/`dsh` remain manual install; `dsh` uses token mode. The installer and portable EXE are unsigned, so Windows may show an unknown publisher warning.
 
 ## Previous verified releases
 
+- [NOVA LAB v0.6.1 — Packaged renderer asset fix](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.6.1) — commit `e9958f4`; tag workflow run [52069189053](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/52069189053) passed; Setup 156,163,042 bytes (`d959db6b…`), Portable 130,665,646 bytes (`c715b391…`).
 - [NOVA LAB v0.6.0 — Agent CLI bridge + real terminal](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.6.0) — commit `a4144fd`; tag workflow run [50987904885](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50987904885) and branch run [50986184517](https://github.com/abidsheraniabro-design/nova-lab/actions/runs/50986184517) passed with 169 passed / 6 skipped on Windows, NSIS/portable packaging, installer smoke test, and checksum verification. Assets: Setup 156,161,647 bytes (`bf5ce1c8…`), Portable 130,667,630 bytes (`0c8750da…`), Checksums 175 bytes (`40b78eaa…`).
 - [NOVA LAB v0.5.2 — Update check and manual download](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.5.2) — commit `aedf04d`; manual-download update checker. Tag workflow run `50958965740` and branch run `50957809615` passed (145 tests across 21 files).
 - [NOVA LAB v0.5.0 — Windows x64 Release](https://github.com/abidsheraniabro-design/nova-lab/releases/tag/v0.5.0) — commit `753669d`; Android SDK/signing and Prompt-to-App backend generation. Tag workflow run `50858337197` and branch run `50857441413` passed (131 tests across 20 files).
