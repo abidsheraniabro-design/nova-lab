@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 — Packaged renderer asset fix
+
+- Fixes blank or unstyled packaged Electron renderer caused by root-absolute asset URLs under `file://`: `vite.config.ts` now sets `base: './'` and `index.html` references `./favicon.svg`.
+- Adds `tests/build-config.test.ts` covering the Vite base, favicon path, and relative built asset URLs.
+- Bumps version to `0.6.1`.
+
 ## 0.6.0 — Agent CLI bridge + real terminal
 
 - Adds **Tools → Agent CLIs** (`src/AgentClis.tsx`): detects `claude`, `codex`, `opencode`, `agy`, and `dsh` on PATH via the platform resolver (`where.exe` on Windows, `which` on macOS/Linux) without launching any CLI, supports user path overrides, shows cached version metadata, checks versions on demand, tests the bridge, and stops running bridges. Overrides and version metadata live in the existing `settings` table; no schema migration is required.

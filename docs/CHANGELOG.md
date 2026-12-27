@@ -2,6 +2,11 @@
 
 The canonical changelog, including all earlier releases, is [../CHANGELOG.md](../CHANGELOG.md).
 
+## 0.6.1 — Packaged renderer asset fix
+
+- Sets Vite `base: './'` and makes `index.html` load `./favicon.svg`, fixing blank/unstyled packaged Electron windows that requested `/assets/...` under `file://`.
+- Adds `tests/build-config.test.ts` regression coverage and bumps version to `0.6.1`.
+
 ## 0.6.0 — Agent CLI bridge + real terminal
 
 - Adds **Tools → Agent CLIs** with PATH discovery (no CLI launch), path overrides, cached version metadata, approval-gated `--version` checks, bridge tests, and stop controls. Supports Claude Code, Codex CLI, OpenCode, Antigravity CLI, and DeepSeek Harness CLI, mapped to distinct `*-cli` provider types while leaving legacy one-shot `antigravity`/`opencode` providers separate. No migration 10 was needed.
